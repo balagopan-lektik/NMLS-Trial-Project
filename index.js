@@ -54,24 +54,19 @@ app.post("/login", async (req, res) => {
   const result = await db.query("SELECT * FROM users");
   login_data = result.rows;
   
-
   db.end();
   const username = req.body.username;
   const password = req.body.password;
 
   let role = null;
   for (let i = 0; i < login_data.length; i++) {
-    await bcrypt.compare(password, login_data[i].password_, (err, isMatch) => {
-      if (err) {
-        console.log('Error comparing passwords', err);
-      } else {
-        if (isMatch) {
-          if (login_data[i].username_ === username) {
-            role = login_data[i].role;
-            break;
-    }}}
-  });
-  
+    const isMatch = await bcrypt.compare(password, login_data[i].password_);
+    if (isMatch && login_data[i].username_ === username) {
+      role = login_data[i].role;
+      break;
+    }
+  }
+
   if (role) {
   console.log(login_data.username_, login_data.password_);
   res.render("loggedin.ejs", { user_role: role });
