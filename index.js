@@ -6,7 +6,6 @@ import bcrypt from "bcrypt";
 
 const app = express();
 const port = 3000;
-let login_data = [];
 const saltRounds = 10;
 
 const db=new pg.Client({
@@ -19,14 +18,12 @@ const db=new pg.Client({
 
 await db.connect();
 
-console.log(login_data);
-
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.static("public"));
 
 app.get("/", (req, res) => {
   // res.render("home.ejs");
-  res.render("login.ejs");
+  res.render("login.ejs", { error: null });
 });
 
 app.get("/register", (req, res) => {
@@ -51,28 +48,22 @@ app.post("/register", async (req, res) => {
 });
 
 app.post("/login", async (req, res) => {
-  const result = await db.query("SELECT * FROM users");
-  login_data = result.rows;
-  
-  db.end();
   const username = req.body.username;
   const password = req.body.password;
 
-  let role = null;
-  for (let i = 0; i < login_data.length; i++) {
-    const isMatch = await bcrypt.compare(password, login_data[i].password_);
-    if (isMatch && login_data[i].username_ === username) {
-      role = login_data[i].role;
-      break;
-    }
+  const result = await db.query(
+    "SELECT username_, password_, role FROM users WHERE username_ = $1",
+    [username]
+  );
+  const user = result.rows[0];
+
+  if (!user || !(await bcrypt.compare(password, user.password_))) {
+    return res.status(401).render("login.ejs", {
+      error: "Invalid username or password",
+    });
   }
 
-  if (role) {
-  console.log(login_data.username_, login_data.password_);
-  res.render("loggedin.ejs", { user_role: role });
-  }else {
-    console.log("Invalid username or password");
-  }
+  res.render("loggedin.ejs", { user_role: user.role });
 });
 
 
