@@ -53,6 +53,7 @@ app.post("/register", async (req, res) => {
 app.post("/login", async (req, res) => {
   const result = await db.query("SELECT * FROM users");
   login_data = result.rows;
+  
 
   db.end();
   const username = req.body.username;
@@ -70,7 +71,7 @@ app.post("/login", async (req, res) => {
             break;
     }}}
   });
-
+  
   if (role) {
   console.log(login_data.username_, login_data.password_);
   res.render("loggedin.ejs", { user_role: role });
