@@ -1,73 +1,39 @@
-import express from "express";
-import bodyParser from "body-parser";
 import pg from "pg";
-import bcrypt from "bcrypt";
+import { createApp } from "./app.js";
 
+const databaseUrl = process.env.DATABASE_URL;
+const sessionSecret = process.env.SESSION_SECRET;
 
-const app = express();
-const port = 3000;
-const saltRounds = 10;
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL must be set");
+}
+if (typeof sessionSecret !== "string" || Buffer.byteLength(sessionSecret) < 32) {
+  throw new Error("SESSION_SECRET must contain at least 32 bytes");
+}
 
-const db=new pg.Client({
-  user: "postgres",
-  host: "localhost",
-  database: "lektik_onboarding_1",
-  password: "2(0)B@l@gop@n",
-  port: 5432,
-})
-
-await db.connect();
-
-app.use(bodyParser.urlencoded({ extended: true }));
-app.use(express.static("public"));
-
-app.get("/", (req, res) => {
-  // res.render("home.ejs");
-  res.render("login.ejs", { error: null });
+const pool = new pg.Pool({ connectionString: databaseUrl });
+pool.on("error", (error) => {
+  console.error("Unexpected PostgreSQL pool error", error);
 });
 
-app.get("/register", (req, res) => {
-  res.render("register.ejs");
-  
-});
+await pool.query("SELECT 1");
 
-app.post("/register", async (req, res) => {
-  let role=req.body.role
-  let username=req.body.username
-  let password=req.body.password
-
-  bcrypt.hash(password, saltRounds, async(err, hash) => {
-    if (err) {
-      console.log('Cannot hash password', err);
-      return res.status(500).send("Error hashing password");
-    } else {
-        const result = await db.query("INSERT INTO users (username_, password_, role) VALUES ($1, $2, $3)", [username, hash, role]);
-    }
-  res.redirect("/");
-});
-});
-
-app.post("/login", async (req, res) => {
-  const username = req.body.username;
-  const password = req.body.password;
-
-  const result = await db.query(
-    "SELECT username_, password_, role FROM users WHERE username_ = $1",
-    [username]
-  );
-  const user = result.rows[0];
-
-  if (!user || !(await bcrypt.compare(password, user.password_))) {
-    return res.status(401).render("login.ejs", {
-      error: "Invalid username or password",
-    });
-  }
-
-  res.render("loggedin.ejs", { user_role: user.role });
-});
-
-
-app.listen(port, () => {
+const app = createApp({ pool, sessionSecret });
+const port = Number(process.env.PORT || 3000);
+const server = app.listen(port, () => {
   console.log(`Server running on port ${port}`);
 });
 
+async function shutdown() {
+  server.close(async (error) => {
+    if (error) {
+      console.error("Error closing HTTP server", error);
+      process.exitCode = 1;
+    }
+
+    await pool.end();
+  });
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
