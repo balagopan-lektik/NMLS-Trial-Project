@@ -1,5 +1,8 @@
 import time
 import random
+from io import BytesIO
+from PIL import Image
+import pytesseract
 from bs4 import BeautifulSoup
 from patchright.sync_api import sync_playwright
 
@@ -9,17 +12,38 @@ BASE_URL = "https://www.nmlsconsumeraccess.org/EntityDetails.aspx/INDIVIDUAL"
 
 def solve_captcha(page) -> bool:
     """
-    Placeholder hook for your future CAPTCHA solver.
-    Inspect the live page in DevTools first to see whether the gate uses
-    an image + text input or an embedded iframe/widget.
+    Automates CAPTCHA resolution using local Tesseract OCR, filling the input,
+    submitting the form, and verifying challenge clearance.
     """
     captcha_img = page.locator("img[id*='captcha' i], img[alt*='captcha' i]")
     if captcha_img.count() > 0 and captcha_img.first.is_visible():
-        img_bytes = captcha_img.first.screenshot()
-        with open("captcha_challenge.png", "wb") as f:
-            f.write(img_bytes)
-        print("Saved CAPTCHA image to captcha_challenge.png")
-        return True
+        try:
+            img_bytes = captcha_img.first.screenshot()
+            image = Image.open(BytesIO(img_bytes))
+            ocr_text = pytesseract.image_to_string(image).strip()
+            print(f"Tesseract OCR extracted CAPTCHA text: '{ocr_text}'")
+
+            # Fill CAPTCHA input field
+            captcha_input = page.locator("input[id*='captcha' i]")
+            if captcha_input.count() > 0 and captcha_input.first.is_visible():
+                captcha_input.first.fill(ocr_text)
+
+            # Submit form
+            submit_btn = page.locator("input[type='submit'], button[type='submit']")
+            if submit_btn.count() > 0 and submit_btn.first.is_visible():
+                submit_btn.first.click()
+                page.wait_for_load_state("networkidle")
+
+            # Verify challenge is cleared
+            if captcha_img.count() == 0 or not captcha_img.first.is_visible():
+                print("CAPTCHA successfully bypassed via Tesseract OCR.")
+                return True
+            else:
+                print("CAPTCHA element still visible after submission.")
+                return False
+        except Exception as e:
+            print(f"Error during automated Tesseract CAPTCHA resolution: {e}")
+            return False
 
     if len(page.frames) > 1:
         print(f"Detected {len(page.frames) - 1} child frame(s); inspect frame URLs in DevTools.")
@@ -60,7 +84,6 @@ def process_entity(page, nmls_id: str) -> dict:
         page.wait_for_load_state("networkidle", timeout=15000)
 
         if solve_captcha(page):
-            input("Complete the CAPTCHA in the browser window, then press Enter here...")
             page.wait_for_load_state("networkidle")
 
         expand_dropdowns(page)
