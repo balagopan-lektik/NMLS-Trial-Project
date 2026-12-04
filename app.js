@@ -275,7 +275,14 @@ export function createApp({ pool, sessionSecret }) {
               ? pool.query(
                   `SELECT * FROM individual_licenses
                    WHERE individual_id = $1
-                   ORDER BY id`,
+                 ORDER BY
+                   CASE
+                     WHEN lower(license_status) IN ('approved', 'active')
+                       THEN 0
+                     ELSE 1
+                   END,
+                   GREATEST(original_issue_date, expiration_date) DESC NULLS LAST,
+                   id`,
                   [req.params.id]
                 )
               : Promise.resolve({ rows: [] }),
@@ -362,7 +369,10 @@ export function createApp({ pool, sessionSecret }) {
                JOIN regulators r ON r.id = cl.regulator_id
                LEFT JOIN resident_agents ra ON ra.id = cl.resident_agent_id
                WHERE cl.company_id = $1
-               ORDER BY cl.id`,
+               ORDER BY cl.is_active DESC,
+                        GREATEST(cl.status_date, cl.original_issue_date)
+                          DESC NULLS LAST,
+                        cl.id`,
               [req.params.id]
             ),
             pool.query(

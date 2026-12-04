@@ -50,6 +50,12 @@ After signing in, users see the NMLS entity lists allowed by their current datab
 
 Individual and company roles are category-wide: accounts are not linked to a particular NMLS entity. Basic individual details include NMLS ID, phone, fax, other names, prior other names, prior legal names, and regulatory actions. Basic company details include NMLS ID, street address, mailing address, phone, toll-free number, fax, website, and email. Public registration assigns the `general` role, which can browse both entity lists and those basic details.
 
+### Entity profiles
+
+Individual and company profiles use a centered layout. Basic information is grouped into compact rows for identity, contact, names, and company details; available regulatory-action status links to the action records. Missing fields are omitted. Admins can expand an individual's employment history. Profiles show up to five prioritized license records initially; when more are available, admins can expand the list to view all of them. These disclosures do not change role permissions.
+
+Admins can also expand a company branch summary to see stored active and inactive branch counts and open the stored branches link on NMLS Consumer Access. The database does not contain individual branch-location records, so the profile does not display a location list. Non-admin roles continue to see only the basic details listed above and do not see admin-only profile sections.
+
 ## Configure environment variables
 
 On first setup, copy `.env.example` to `.env` for the application and `.env.test` for tests. In PowerShell:

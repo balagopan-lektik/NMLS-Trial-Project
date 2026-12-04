@@ -14,3 +14,240 @@ body {
   color: #fff;
   background-color: #000;
 }
+
+.entity-profile {
+  box-sizing: border-box;
+  width: min(100% - 2rem, 62rem);
+  margin: 2.5rem auto;
+  padding: 1.5rem;
+  color: #1d2939;
+  background: #fff;
+  border: 1px solid #d8e0e8;
+  border-radius: 1rem;
+  box-shadow: 0 1rem 2.5rem rgb(16 24 40 / 8%);
+}
+
+.profile-back {
+  display: inline-block;
+  margin-bottom: 1.25rem;
+  color: #245b83;
+  font-weight: 600;
+}
+
+.profile-header {
+  padding: 1rem 0 1.75rem;
+  text-align: center;
+  border-bottom: 1px solid #e4e9ef;
+}
+
+.profile-header h1 {
+  margin: 0.25rem 0 0.75rem;
+  color: #152b3c;
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+}
+
+.profile-kicker {
+  margin: 0;
+  color: #526879;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.profile-card {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  background: #fff;
+  border: 1px solid #d8e0e8;
+  border-radius: 0.75rem;
+}
+
+.profile-card h2 {
+  margin: 0 0 1rem;
+  color: #152b3c;
+  font-size: 1.2rem;
+}
+
+.profile-fields {
+  display: grid;
+  grid-template-columns: minmax(10rem, 0.45fr) minmax(0, 1fr);
+  gap: 0.6rem 1.25rem;
+  margin: 0;
+}
+
+.profile-fields dt {
+  color: #475467;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.profile-fields dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-basic-info {
+  display: grid;
+  gap: 1rem;
+}
+
+.profile-basic-grid {
+  display: grid;
+  gap: 1rem 1.25rem;
+  margin: 0;
+}
+
+.profile-basic-grid + .profile-basic-grid {
+  padding-top: 1rem;
+  border-top: 1px solid #e4e9ef;
+}
+
+.profile-basic-grid--one {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.profile-basic-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.profile-basic-grid--four,
+.profile-basic-grid--company-contact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.profile-basic-grid--five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.profile-basic-group {
+  min-width: 0;
+}
+
+.profile-basic-field {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, 0.8fr) minmax(0, 1.2fr);
+  gap: 0.4rem 0.65rem;
+  margin: 0;
+}
+
+.profile-basic-field + .profile-basic-field {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e4e9ef;
+}
+
+.profile-basic-field dt {
+  color: #475467;
+  font-weight: 600;
+}
+
+.profile-basic-field dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.profile-record-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.profile-record + .profile-record {
+  padding-top: 1rem;
+  border-top: 1px solid #e4e9ef;
+}
+
+.profile-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  color: #194d70;
+  background: #f3f7fa;
+  border: 1px solid #cbd9e4;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+
+.profile-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.profile-disclosure > summary::after {
+  margin-left: auto;
+  content: "+";
+  font-size: 1.25rem;
+}
+
+.profile-disclosure[open] > summary::after {
+  content: "-";
+}
+
+.profile-disclosure > .profile-record-list {
+  margin-top: 1rem;
+}
+
+.license-expansion {
+  margin-top: 1rem;
+}
+
+.profile-actions {
+  margin: 1.5rem 0 0;
+  text-align: right;
+}
+
+.profile-actions button {
+  padding: 0.6rem 1rem;
+  color: #fff;
+  background: #245b83;
+  border: 0;
+  border-radius: 0.4rem;
+  cursor: pointer;
+  font: inherit;
+}
+
+.profile-actions button:hover {
+  background: #194766;
+}
+
+@media (max-width: 900px) {
+  .profile-basic-grid--three,
+  .profile-basic-grid--four,
+  .profile-basic-grid--company-contact,
+  .profile-basic-grid--five {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .entity-profile {
+    width: calc(100% - 1rem);
+    margin: 0.5rem auto;
+    padding: 1rem;
+  }
+
+  .profile-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+
+  .profile-basic-grid--three,
+  .profile-basic-grid--four,
+  .profile-basic-grid--company-contact,
+  .profile-basic-grid--five {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .profile-basic-field {
+    grid-template-columns: minmax(6rem, 0.8fr) minmax(0, 1.2fr);
+  }
+
+  .profile-fields dd + dt {
+    margin-top: 0.75rem;
+  }
+}
