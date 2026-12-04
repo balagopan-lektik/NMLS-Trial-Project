@@ -1,0 +1,65 @@
+<h1>Individual details</h1>
+
+<% if (user_role === "admin") { %>
+  <dl>
+    <% Object.entries(individual).forEach(([field, value]) => { %>
+      <dt><%= field.replaceAll("_", " ") %></dt>
+      <dd><%= value ?? "Not provided" %></dd>
+    <% }); %>
+  </dl>
+  <% Object.entries(related).forEach(([section, records]) => { %>
+    <section>
+      <h2><%= section.replaceAll("_", " ") %></h2>
+      <% if (records.length === 0) { %>
+        <p>No <%= section.replaceAll("_", " ") %> found.</p>
+      <% } else { %>
+        <% records.forEach((record) => { %>
+          <dl>
+            <% Object.entries(record).forEach(([field, value]) => { %>
+              <dt><%= field.replaceAll("_", " ") %></dt>
+              <dd><%= value ?? "Not provided" %></dd>
+            <% }); %>
+          </dl>
+        <% }); %>
+      <% } %>
+    </section>
+  <% }); %>
+<% } else { %>
+  <dl>
+    <dt>NMLS ID</dt>
+    <dd><%= individual.nmls_id %></dd>
+    <dt>Phone</dt>
+    <dd><%= individual.phone || "Not provided" %></dd>
+    <dt>Fax</dt>
+    <dd><%= individual.fax || "Not provided" %></dd>
+    <dt>Other Names</dt>
+    <dd><%= individual.other_names || "Not provided" %></dd>
+    <dt>Prior Other Names</dt>
+    <dd><%= individual.prior_other_names || "Not provided" %></dd>
+    <dt>Prior Legal Names</dt>
+    <dd><%= individual.prior_legal_names || "Not provided" %></dd>
+  </dl>
+<% } %>
+
+<section>
+  <h2>Regulatory Actions</h2>
+  <% if (regulatory_actions.length === 0) { %>
+    <p>No regulatory actions found.</p>
+  <% } else { %>
+    <% regulatory_actions.forEach((action) => { %>
+      <article>
+        <dl>
+          <% Object.entries(action).forEach(([field, value]) => { %>
+            <dt><%= field.replaceAll("_", " ") %></dt>
+            <dd><%= value ?? "Not provided" %></dd>
+          <% }); %>
+        </dl>
+      </article>
+    <% }); %>
+  <% } %>
+</section>
+
+<p><a href="/dashboard">Back to entity directory</a></p>
+<form action="/logout" method="POST">
+  <button type="submit">Log out</button>
+</form>

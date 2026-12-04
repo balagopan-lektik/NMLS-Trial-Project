@@ -50,6 +50,10 @@ function clearSessionCookie(res) {
   });
 }
 
+function isPositiveDatabaseId(value) {
+  return typeof value === "string" && /^[1-9]\d*$/.test(value);
+}
+
 export function requireRoles(pool, allowedRoles = []) {
   if (!pool || typeof pool.query !== "function") {
     throw new Error("A PostgreSQL pool is required");
@@ -177,10 +181,250 @@ export function createApp({ pool, sessionSecret }) {
     }
   });
 
-  app.get("/dashboard",requireRoles(pool, sessionRoles),(req, res) =>
-      res.render("loggedin.ejs", {
-        user_role: req.authenticatedUser.role,
-      })
+  app.get(
+    "/dashboard",
+    requireRoles(pool, sessionRoles),
+    async (req, res, next) => {
+      try {
+        const role = req.authenticatedUser.role;
+        const showIndividuals = ["admin", "general", "individual"].includes(role);
+        const showCompanies = ["admin", "general", "company"].includes(role);
+        const [individualResult, companyResult] = await Promise.all([
+          showIndividuals
+            ? pool.query(
+                `SELECT id, nmls_id,
+                        concat_ws(
+                          ' ',
+                          NULLIF(btrim(first_name), ''),
+                          NULLIF(btrim(middle_name), ''),
+                          NULLIF(btrim(last_name), '')
+                        ) AS display_name
+                 FROM individuals
+                 ORDER BY last_name NULLS LAST, first_name NULLS LAST, id`
+              )
+            : Promise.resolve({ rows: [] }),
+          showCompanies
+            ? pool.query(
+                `SELECT id, nmls_id, legal_name
+                 FROM companies
+                 ORDER BY legal_name, id`
+              )
+            : Promise.resolve({ rows: [] }),
+        ]);
+
+        return res.render("loggedin.ejs", {
+          user_role: role,
+          show_individuals: showIndividuals,
+          show_companies: showCompanies,
+          individuals: individualResult.rows,
+          companies: companyResult.rows,
+        });
+      } catch (error) {
+        return next(error);
+      }
+    }
+  );
+
+  app.get(
+    "/individuals/:id",
+    requireRoles(pool, ["admin", "general", "individual"]),
+    async (req, res, next) => {
+      if (!isPositiveDatabaseId(req.params.id)) {
+        return res.sendStatus(404);
+      }
+
+      try {
+        const isAdmin = req.authenticatedUser.role === "admin";
+        const individualResult = await pool.query(
+          isAdmin
+            ? "SELECT * FROM individuals WHERE id = $1"
+            : `SELECT nmls_id, phone, fax, other_names,
+                      prior_other_names, prior_legal_names
+               FROM individuals
+               WHERE id = $1`,
+          [req.params.id]
+        );
+        const individual = individualResult.rows[0];
+        if (!individual) {
+          return res.sendStatus(404);
+        }
+
+        const [actionResult, nameResult, licenseResult, employmentResult] =
+          await Promise.all([
+            pool.query(
+              isAdmin
+                ? `SELECT * FROM individual_regulatory_actions
+                   WHERE individual_id = $1
+                   ORDER BY issue_date NULLS LAST, id`
+                : `SELECT action_source, authority_type, action_type,
+                          issue_date, summary, source_url
+                   FROM individual_regulatory_actions
+                   WHERE individual_id = $1
+                   ORDER BY issue_date NULLS LAST, id`,
+              [req.params.id]
+            ),
+            isAdmin
+              ? pool.query(
+                  `SELECT * FROM individual_names
+                   WHERE individual_id = $1
+                   ORDER BY name_type, name, id`,
+                  [req.params.id]
+                )
+              : Promise.resolve({ rows: [] }),
+            isAdmin
+              ? pool.query(
+                  `SELECT * FROM individual_licenses
+                   WHERE individual_id = $1
+                   ORDER BY id`,
+                  [req.params.id]
+                )
+              : Promise.resolve({ rows: [] }),
+            isAdmin
+              ? pool.query(
+                  `SELECT er.*, c.nmls_id AS company_nmls_id,
+                          c.legal_name AS company_legal_name
+                   FROM employment_relationships er
+                   JOIN companies c ON c.id = er.company_id
+                   WHERE er.individual_id = $1
+                   ORDER BY er.start_date NULLS LAST, er.id`,
+                  [req.params.id]
+                )
+              : Promise.resolve({ rows: [] }),
+          ]);
+
+        return res.render("individual-detail.ejs", {
+          user_role: req.authenticatedUser.role,
+          individual,
+          regulatory_actions: actionResult.rows,
+          related: isAdmin
+            ? {
+                names: nameResult.rows,
+                licenses: licenseResult.rows,
+                employment_relationships: employmentResult.rows,
+              }
+            : {},
+        });
+      } catch (error) {
+        return next(error);
+      }
+    }
+  );
+
+  app.get(
+    "/companies/:id",
+    requireRoles(pool, ["admin", "general", "company"]),
+    async (req, res, next) => {
+      if (!isPositiveDatabaseId(req.params.id)) {
+        return res.sendStatus(404);
+      }
+
+      try {
+        const isAdmin = req.authenticatedUser.role === "admin";
+        const companyResult = await pool.query(
+          isAdmin
+            ? "SELECT * FROM companies WHERE id = $1"
+            : `SELECT nmls_id, street_address, mailing_address, phone,
+                      toll_free_number, fax, website, email
+               FROM companies
+               WHERE id = $1`,
+          [req.params.id]
+        );
+        const company = companyResult.rows[0];
+        if (!company) {
+          return res.sendStatus(404);
+        }
+
+        const related = {};
+        if (isAdmin) {
+          const [
+            nameResult,
+            licenseResult,
+            tradeNameResult,
+            statusHistoryResult,
+            regulatoryActionResult,
+            employmentResult,
+          ] = await Promise.all([
+            pool.query(
+              `SELECT * FROM company_names
+               WHERE company_id = $1
+               ORDER BY name_type, name, id`,
+              [req.params.id]
+            ),
+            pool.query(
+              `SELECT cl.*, r.name AS regulator_name,
+                      r.home_url AS regulator_home_url,
+                      r.complaint_url AS regulator_complaint_url,
+                      ra.company_name AS agent_company_name,
+                      ra.agent_name, ra.title AS agent_title,
+                      ra.address AS agent_address, ra.phone AS agent_phone,
+                      ra.fax AS agent_fax
+               FROM company_licenses cl
+               JOIN regulators r ON r.id = cl.regulator_id
+               LEFT JOIN resident_agents ra ON ra.id = cl.resident_agent_id
+               WHERE cl.company_id = $1
+               ORDER BY cl.id`,
+              [req.params.id]
+            ),
+            pool.query(
+              `SELECT cltn.*, cl.license_name, cl.license_number,
+                      cl.nmls_license_record_id
+               FROM company_license_trade_names cltn
+               JOIN company_licenses cl ON cl.id = cltn.company_license_id
+               WHERE cl.company_id = $1
+               ORDER BY cl.id, cltn.trade_name`,
+              [req.params.id]
+            ),
+            pool.query(
+              `SELECT clsh.*, cl.license_name, cl.license_number,
+                      cl.nmls_license_record_id
+               FROM company_license_status_history clsh
+               JOIN company_licenses cl
+                 ON cl.id = clsh.company_license_id
+               WHERE cl.company_id = $1
+               ORDER BY cl.id, clsh.start_date`,
+              [req.params.id]
+            ),
+            pool.query(
+              `SELECT * FROM company_regulatory_actions
+               WHERE company_id = $1
+               ORDER BY action_date NULLS LAST, id`,
+              [req.params.id]
+            ),
+            pool.query(
+              `SELECT er.*, i.nmls_id AS individual_nmls_id,
+                      concat_ws(
+                        ' ',
+                        NULLIF(btrim(i.first_name), ''),
+                        NULLIF(btrim(i.middle_name), ''),
+                        NULLIF(btrim(i.last_name), '')
+                      ) AS individual_name
+               FROM employment_relationships er
+               JOIN individuals i ON i.id = er.individual_id
+               WHERE er.company_id = $1
+               ORDER BY er.start_date NULLS LAST, er.id`,
+              [req.params.id]
+            ),
+          ]);
+
+          Object.assign(related, {
+            names: nameResult.rows,
+            licenses: licenseResult.rows,
+            license_trade_names: tradeNameResult.rows,
+            license_status_history: statusHistoryResult.rows,
+            regulatory_actions: regulatoryActionResult.rows,
+            employment_relationships: employmentResult.rows,
+          });
+        }
+
+        return res.render("company-detail.ejs", {
+          user_role: req.authenticatedUser.role,
+          company,
+          related,
+        });
+      } catch (error) {
+        return next(error);
+      }
+    }
   );
 
   app.post("/logout", async (req, res, next) => {

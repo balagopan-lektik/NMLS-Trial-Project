@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file=.env index.js",
-    "test": "node --env-file=.env.test --test"
+    "test": "node --env-file=.env.test --test --test-concurrency=1"
   },
   "keywords": [],
   "author": "",

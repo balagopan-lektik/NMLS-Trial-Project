@@ -1,4 +1,45 @@
-<h1>You are logged in with <%= user_role %>!</h1>
+<h1>Entity directory</h1>
+<p>You are logged in with <%= user_role %>!</p>
+
+<% if (show_individuals) { %>
+  <section>
+    <h2>Individuals</h2>
+    <% if (individuals.length === 0) { %>
+      <p>No individuals found.</p>
+    <% } else { %>
+      <ul>
+        <% individuals.forEach((individual) => { %>
+          <li>
+            <a href="/individuals/<%= encodeURIComponent(individual.id) %>">
+              <%= individual.display_name || "Unnamed individual" %>
+              (NMLS ID: <%= individual.nmls_id %>)
+            </a>
+          </li>
+        <% }); %>
+      </ul>
+    <% } %>
+  </section>
+<% } %>
+
+<% if (show_companies) { %>
+  <section>
+    <h2>Companies</h2>
+    <% if (companies.length === 0) { %>
+      <p>No companies found.</p>
+    <% } else { %>
+      <ul>
+        <% companies.forEach((company) => { %>
+          <li>
+            <a href="/companies/<%= encodeURIComponent(company.id) %>">
+              <%= company.legal_name %> (NMLS ID: <%= company.nmls_id %>)
+            </a>
+          </li>
+        <% }); %>
+      </ul>
+    <% } %>
+  </section>
+<% } %>
+
 <form action="/logout" method="POST">
   <button type="submit">Log out</button>
 </form>

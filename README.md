@@ -37,6 +37,19 @@ This additive migration is idempotent and:
 - Widens `companies.trade_name` to `TEXT` and adds extended company profile and branch-summary columns (without adding `companies.page_title` or modifying `individual_licenses`).
 - Creates normalized lookup and company child tables: `regulators`, `resident_agents`, `company_names`, `company_licenses`, `company_license_trade_names`, `company_license_status_history`, and `company_regulatory_actions`.
 
+## Entity browsing and role-based visibility
+
+After signing in, users see the NMLS entity lists allowed by their current database role. Individual rows show the person's name and NMLS ID; company rows show the legal name and NMLS ID. Lists include all matching records and are not paginated or searchable.
+
+| Role | Entity lists | Details |
+| --- | --- | --- |
+| `admin` | Individuals and companies | All stored entity fields and related records |
+| `general` | Individuals and companies | Basic individual and company fields |
+| `individual` | All individuals | Basic individual fields |
+| `company` | All companies | Basic company fields |
+
+Individual and company roles are category-wide: accounts are not linked to a particular NMLS entity. Basic individual details include NMLS ID, phone, fax, other names, prior other names, prior legal names, and regulatory actions. Basic company details include NMLS ID, street address, mailing address, phone, toll-free number, fax, website, and email. Public registration assigns the `general` role, which can browse both entity lists and those basic details.
+
 ## Configure environment variables
 
 On first setup, copy `.env.example` to `.env` for the application and `.env.test` for tests. In PowerShell:

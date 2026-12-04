@@ -1,0 +1,51 @@
+<h1>Company details</h1>
+
+<% if (user_role === "admin") { %>
+  <dl>
+    <% Object.entries(company).forEach(([field, value]) => { %>
+      <dt><%= field.replaceAll("_", " ") %></dt>
+      <dd><%= value ?? "Not provided" %></dd>
+    <% }); %>
+  </dl>
+  <% Object.entries(related).forEach(([section, records]) => { %>
+    <section>
+      <h2><%= section.replaceAll("_", " ") %></h2>
+      <% if (records.length === 0) { %>
+        <p>No <%= section.replaceAll("_", " ") %> found.</p>
+      <% } else { %>
+        <% records.forEach((record) => { %>
+          <dl>
+            <% Object.entries(record).forEach(([field, value]) => { %>
+              <dt><%= field.replaceAll("_", " ") %></dt>
+              <dd><%= value ?? "Not provided" %></dd>
+            <% }); %>
+          </dl>
+        <% }); %>
+      <% } %>
+    </section>
+  <% }); %>
+<% } else { %>
+  <dl>
+    <dt>NMLS ID</dt>
+    <dd><%= company.nmls_id %></dd>
+    <dt>Street Address</dt>
+    <dd><%= company.street_address || "Not provided" %></dd>
+    <dt>Mailing Address</dt>
+    <dd><%= company.mailing_address || "Not provided" %></dd>
+    <dt>Phone</dt>
+    <dd><%= company.phone || "Not provided" %></dd>
+    <dt>Toll-Free Number</dt>
+    <dd><%= company.toll_free_number || "Not provided" %></dd>
+    <dt>Fax</dt>
+    <dd><%= company.fax || "Not provided" %></dd>
+    <dt>Website</dt>
+    <dd><%= company.website || "Not provided" %></dd>
+    <dt>Email</dt>
+    <dd><%= company.email || "Not provided" %></dd>
+  </dl>
+<% } %>
+
+<p><a href="/dashboard">Back to entity directory</a></p>
+<form action="/logout" method="POST">
+  <button type="submit">Log out</button>
+</form>
