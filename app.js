@@ -177,10 +177,7 @@ export function createApp({ pool, sessionSecret }) {
     }
   });
 
-  app.get(
-    "/dashboard",
-    requireRoles(pool, sessionRoles),
-    (req, res) =>
+  app.get("/dashboard",requireRoles(pool, sessionRoles),(req, res) =>
       res.render("loggedin.ejs", {
         user_role: req.authenticatedUser.role,
       })

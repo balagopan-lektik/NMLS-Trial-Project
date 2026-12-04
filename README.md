@@ -24,6 +24,19 @@ If an existing role constraint uses title-case values (for example `General`), a
 
 If `users` already exists, do not run the `CREATE TABLE` statement again.
 
+### NMLS company detail schema
+
+After the base NMLS tables (`individuals`, `companies`, `employment_relationships`, `individual_licenses`, `individual_regulatory_actions`, `individual_names`) exist in your database, apply `migrations/004_company_nmls_details.sql` in pgAdmin's Query Tool (or with `psql`):
+
+```powershell
+psql $env:DATABASE_URL -f migrations/004_company_nmls_details.sql
+```
+
+This additive migration is idempotent and:
+
+- Widens `companies.trade_name` to `TEXT` and adds extended company profile and branch-summary columns (without adding `companies.page_title` or modifying `individual_licenses`).
+- Creates normalized lookup and company child tables: `regulators`, `resident_agents`, `company_names`, `company_licenses`, `company_license_trade_names`, `company_license_status_history`, and `company_regulatory_actions`.
+
 ## Configure environment variables
 
 On first setup, copy `.env.example` to `.env` for the application and `.env.test` for tests. In PowerShell:
