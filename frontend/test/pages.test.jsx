@@ -200,7 +200,7 @@ describe("role-aware entity directory", () => {
           last_name: "Lovelace",
           phone: null,
           fax: "",
-          page_title: "Private individual field",
+          created_at: "2024-01-01T00:00:00Z",
         },
         regulatory_actions: [],
         related: {
@@ -235,12 +235,9 @@ describe("role-aware entity directory", () => {
         "Additional stored individual fields",
       ).closest("details");
       expect(additionalFields.open).toBe(false);
-      expect(
-        screen.getByText("Private individual field").closest("details"),
-      ).toBe(additionalFields);
       await user.click(screen.getByText("Additional stored individual fields"));
       expect(additionalFields.open).toBe(true);
-      expect(screen.getByText("Private individual field")).toBeTruthy();
+      expect(screen.getByText("created at")).toBeTruthy();
 
       const licenseDisclosure = screen.getByText(
         "View all licenses (1 more)",
@@ -273,7 +270,6 @@ describe("role-aware entity directory", () => {
           middle_name: null,
           last_name: null,
           phone: null,
-          page_title: "Must not be shown",
         },
         regulatory_actions: [],
         related: {

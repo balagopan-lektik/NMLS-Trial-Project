@@ -1,43 +1,31 @@
 # Lektik web application
 
-The web application uses a React frontend built with Vite and a FastAPI backend. The standalone NMLS scraper remains a separate utility.
+The web application uses a React frontend built with Vite and a Django REST Framework backend. The standalone NMLS scraper remains a separate utility.
 
 ## Requirements
 
 - Python 3.10 or newer
 - Node.js 20.19 or newer (or 22.12 or newer)
-- PostgreSQL with the existing Lektik user and NMLS data tables
+- PostgreSQL with the existing NMLS entity tables
 
-## Database setup
+## Database and account behavior
 
-The web application uses the existing PostgreSQL `users`, individual, company, and related-record tables. Preserve existing account and NMLS data when upgrading. Apply the existing schema migrations as needed for the database; the web cutover adds only the FastAPI session table:
-
-```powershell
-$env:DATABASE_URL = "postgresql://<user>:<password>@localhost:5432/lektik_auth"
-psql $env:DATABASE_URL -f migrations/005_fastapi_sessions.sql
-```
-
-FastAPI stores its opaque sessions in `fastapi_sessions`. It does not migrate or remove the legacy `user_sessions` table.
+Django migrations create the replacement account, authentication, and token tables. They do not create, alter, or migrate the existing NMLS tables. Existing accounts, password hashes, and legacy sessions are not carried forward; users must register again after cutover. Keep legacy authentication data available during the rollback window. See [backend/README.md](./backend/README.md) for account bootstrap and backend setup.
 
 ## Configure and run locally
 
-Copy `.env.example` to `.env` and set `DATABASE_URL` to the application database. The example includes the local Vite origin and development cookie setting. Special characters in PostgreSQL URL credentials must be URL-encoded.
+Copy `.env.example` to `.env`, use a unique `DJANGO_SECRET_KEY`, and set `DATABASE_URL`. The example configures the local frontend origin and development cookie policy. URL-encode special characters in PostgreSQL credentials.
 
-Create a Python environment and install backend dependencies from the repository root:
+Install backend dependencies from the repository root:
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe backend\django_service\manage.py migrate
+.\.venv\Scripts\python.exe backend\django_service\manage.py runserver localhost:8000
 ```
 
-In one PowerShell window, start FastAPI on port `8000`:
-
-```powershell
-$env:PYTHONPATH = "backend"
-.\.venv\Scripts\python.exe -m uvicorn lektik_api.main:app --app-dir backend --env-file .env --reload --port 8000
-```
-
-In a second window, install and start Vite on port `5173`:
+In a second PowerShell window, start the frontend:
 
 ```powershell
 Set-Location frontend
@@ -45,21 +33,23 @@ npm install
 npm run dev -- --host localhost --port 5173
 ```
 
-The frontend defaults to `http://localhost:8000` for the API. Set `VITE_API_BASE_URL` in the frontend environment if the API uses a different origin. Configure `FRONTEND_ORIGINS` to the exact frontend origin; never use `*` with credentialed requests. Set `SESSION_COOKIE_SECURE=true` when serving over HTTPS; use `false` only for local HTTP development.
+The Vite origin is `http://localhost:5173`; the API default is `http://localhost:8000`. `FRONTEND_ORIGINS` must contain the exact Vite origin, with no wildcard. For a different API origin, set `VITE_API_BASE_URL` in `frontend/.env.local`. Keep the hostname consistent (`localhost` versus `127.0.0.1` changes the origin).
 
-Check backend readiness at `http://localhost:8000/health`. The frontend and backend must both be running, and browser requests use the session cookie and CSRF token automatically.
+Local HTTP development uses `DJANGO_DEBUG=true` and `JWT_COOKIE_SECURE=false`. Production deployments require HTTPS, secure cookies, `DJANGO_DEBUG=false`, and exact deployed origins. Browser requests use HttpOnly access/refresh JWT cookies, credentialed fetches, and CSRF proof on state-changing requests; the frontend never reads or stores JWTs.
+
+Check readiness at `http://localhost:8000/health`. The OpenAPI schema is at `http://localhost:8000/api/schema`. See [backend/README.md](./backend/README.md) for the administrator bootstrap, browser smoke check, and test-database guidance.
 
 ## Tests
 
-Use a dedicated PostgreSQL test database; do not point `TEST_DATABASE_URL` at the application database. In PowerShell, set its URL and run the backend integration tests:
+Run Django tests with isolated SQLite settings for auth/API behavior:
 
 ```powershell
-$env:TEST_DATABASE_URL = "postgresql://<user>:<password>@localhost:5432/lektik_auth_test"
-$env:PYTHONPATH = "backend"
-.\.venv\Scripts\python.exe -m pytest backend\tests -q
+$env:DJANGO_SECRET_KEY = "local-test-key-with-at-least-32-characters"
+$env:DATABASE_URL = "sqlite:///:memory:"
+.\.venv\Scripts\python.exe backend\django_service\manage.py test accounts api
 ```
 
-Run the frontend tests, linter, and production build from `frontend`:
+NMLS SQL integration tests require a dedicated disposable PostgreSQL test database containing the existing NMLS schema. Never run tests against the application database. Run frontend checks from `frontend`:
 
 ```powershell
 Set-Location frontend
@@ -68,15 +58,9 @@ npm run lint
 npm run build
 ```
 
-The backend tests require a test database containing the existing application tables. They apply `migrations/005_fastapi_sessions.sql` and create uniquely named records for their cases.
-
-## Initial administrator
-
-See [backend/README.md](./backend/README.md) for the trusted administrator seed procedure and backend-specific settings.
-
 ## Authentication and cutover
 
-FastAPI uses its own PostgreSQL-backed session format and cookie. Existing Express sessions are not compatible; users must sign in once after switching to the new frontend and API. Public registration assigns the `general` role. Role changes remain operator-managed in PostgreSQL.
+Public registration assigns the `general` role. Bootstrap the initial Django administrator before directing traffic to Django. Existing accounts and FastAPI sessions are intentionally not migrated. The [backend cutover and rollback guide](./backend/README.md#cutover-and-rollback) covers backups, data safety, legacy auth-table retention, and cleanup timing.
 
 ## Entity browsing and role-based visibility
 

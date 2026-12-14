@@ -109,7 +109,6 @@ def expand_dropdowns(page) -> None:
 def parse_entity_html(html: str, nmls_id: str) -> dict:
     """Parses rendered HTML with BeautifulSoup into comprehensive structured data."""
     soup = BeautifulSoup(html, "html.parser")
-    title_text = soup.title.get_text(strip=True) if soup.title else ""
 
     parsed_tables = []
     for table in soup.find_all("table"):
@@ -135,7 +134,6 @@ def parse_entity_html(html: str, nmls_id: str) -> dict:
 
     return {
         "nmls_id": nmls_id,
-        "page_title": title_text,
         "attributes": attributes,
         "tables": parsed_tables,
     }

@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS individuals (
     prior_legal_names TEXT,
     phone VARCHAR(50),
     fax VARCHAR(50),
-    page_title VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -32,7 +31,6 @@ CREATE TABLE IF NOT EXISTS companies (
     phone VARCHAR(50),
     fax VARCHAR(50),
     website VARCHAR(255),
-    page_title VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

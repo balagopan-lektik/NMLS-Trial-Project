@@ -1,8 +1,14 @@
 BEGIN;
 
 -- =========================================================
--- 1. EXTEND COMPANIES (Additive; omits page_title)
+-- 1. EXTEND EXISTING ENTITY TABLES AND REMOVE UNUSED PAGE TITLES
 -- =========================================================
+
+ALTER TABLE individuals
+    DROP COLUMN IF EXISTS page_title;
+
+ALTER TABLE companies
+    DROP COLUMN IF EXISTS page_title;
 
 ALTER TABLE companies
     ALTER COLUMN trade_name TYPE TEXT,
