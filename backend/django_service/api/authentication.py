@@ -1,31 +1,30 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from rest_framework.authentication import BaseAuthentication
-from rest_framework.exceptions import AuthenticationFailed
+from ninja.errors import HttpError
+from ninja.security import APIKeyCookie
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import AccessToken
 
 
-class CookieJWTAuthentication(BaseAuthentication):
-    def authenticate_header(self, request):
-        return "JWT"
+class CookieJWTAuth(APIKeyCookie):
+    param_name = settings.JWT_ACCESS_COOKIE_NAME
 
-    def authenticate(self, request):
-        raw_token = request.COOKIES.get(settings.JWT_ACCESS_COOKIE_NAME)
-        if not raw_token:
+    def authenticate(self, request, key):
+        if not key:
             return None
 
         try:
-            token = AccessToken(raw_token)
+            token = AccessToken(key)
             user_id = token[api_settings.USER_ID_CLAIM]
             user = get_user_model()._default_manager.filter(
                 **{api_settings.USER_ID_FIELD: user_id}
             ).first()
         except (KeyError, TokenError, TypeError, ValueError) as error:
-            raise AuthenticationFailed("Invalid access token.") from error
+            raise HttpError(401, "Invalid access token.") from error
 
         if user is None or not user.is_active:
-            raise AuthenticationFailed("User inactive or deleted.")
+            raise HttpError(401, "User inactive or deleted.")
 
-        return user, token
+        request.user = user
+        return user

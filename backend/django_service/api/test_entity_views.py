@@ -4,8 +4,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import TestCase
-from rest_framework.test import APIClient
+from django.test import Client, TestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models import Role
@@ -20,7 +19,7 @@ def client_for_role(role):
         password="entity-test-password",
         role=role,
     )
-    client = APIClient()
+    client = Client()
     client.cookies[settings.JWT_ACCESS_COOKIE_NAME] = str(
         RefreshToken.for_user(user).access_token
     )
@@ -28,8 +27,8 @@ def client_for_role(role):
 
 
 class EntityDirectoryViewTests(TestCase):
-    @patch("api.entity_views.list_companies")
-    @patch("api.entity_views.list_individuals")
+    @patch("api.entity_router.list_companies")
+    @patch("api.entity_router.list_individuals")
     def test_directory_lists_only_categories_permitted_for_each_role(
         self,
         list_individuals,
@@ -70,10 +69,24 @@ class EntityDirectoryViewTests(TestCase):
             self.assertEqual(list_companies.called, call_c)
 
     def test_directory_requires_authentication(self):
-        response = APIClient().get("/api/entities")
+        response = Client().get("/api/entities")
 
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json(), {"detail": "Authentication required"})
+
+    @patch("api.entity_router.list_companies")
+    @patch("api.entity_router.list_individuals")
+    def test_directory_denies_unknown_role_before_querying(
+        self,
+        list_individuals,
+        list_companies,
+    ):
+        response = client_for_role("unknown").get("/api/entities")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json(), {"detail": "Forbidden"})
+        list_individuals.assert_not_called()
+        list_companies.assert_not_called()
 
 
 class EntityProfileViewTests(TestCase):
@@ -115,7 +128,7 @@ class EntityProfileViewTests(TestCase):
             "unprojected_secret": "must not be returned",
         }
 
-    @patch("api.entity_views.get_individual_profile")
+    @patch("api.entity_router.get_individual_profile")
     def test_individual_profile_allowlist_and_role_access(self, get_profile):
         get_profile.return_value = {
             "individual": self.individual,
@@ -151,7 +164,7 @@ class EntityProfileViewTests(TestCase):
         self.assertEqual(denied.json(), {"detail": "Forbidden"})
         get_profile.assert_not_called()
 
-    @patch("api.entity_views.get_individual_profile")
+    @patch("api.entity_router.get_individual_profile")
     def test_admin_individual_profile_includes_projected_details(self, get_profile):
         get_profile.return_value = {
             "individual": self.individual,
@@ -217,7 +230,7 @@ class EntityProfileViewTests(TestCase):
         self.assertEqual(payload["regulatory_actions"][0]["summary"], "Action summary")
         get_profile.assert_called_once_with(7, is_admin=True)
 
-    @patch("api.entity_views.get_company_profile")
+    @patch("api.entity_router.get_company_profile")
     def test_company_profile_allowlist_and_role_access(self, get_profile):
         get_profile.return_value = {
             "company": self.company,
@@ -247,7 +260,7 @@ class EntityProfileViewTests(TestCase):
         self.assertEqual(denied.json(), {"detail": "Forbidden"})
         get_profile.assert_not_called()
 
-    @patch("api.entity_views.get_company_profile")
+    @patch("api.entity_router.get_company_profile")
     def test_admin_company_profile_includes_full_projection(self, get_profile):
         get_profile.return_value = {
             "company": self.company,
@@ -339,8 +352,8 @@ class EntityProfileViewTests(TestCase):
         )
         get_profile.assert_called_once_with(9, is_admin=True)
 
-    @patch("api.entity_views.get_individual_profile")
-    @patch("api.entity_views.get_company_profile")
+    @patch("api.entity_router.get_individual_profile")
+    @patch("api.entity_router.get_company_profile")
     def test_invalid_and_missing_profiles_use_not_found_contract(
         self,
         get_company_profile,
@@ -360,15 +373,18 @@ class EntityProfileViewTests(TestCase):
         get_company_profile.assert_not_called()
 
     def test_openapi_documents_entity_routes_and_error_contracts(self):
-        response = APIClient().get(
+        response = Client().get(
             "/api/schema",
-            HTTP_ACCEPT="application/vnd.oai.openapi+json",
+            HTTP_ACCEPT="application/json",
         )
 
         self.assertEqual(response.status_code, 200)
         schema = json.loads(response.content)
+        self.assertIn("/api/auth/register", schema["paths"])
         self.assertIn("/api/auth/login", schema["paths"])
         self.assertIn("/api/auth/me", schema["paths"])
+        self.assertIn("/api/auth/refresh", schema["paths"])
+        self.assertIn("/api/auth/logout", schema["paths"])
         self.assertEqual(
             schema["components"]["securitySchemes"]["CookieJWTAuth"],
             {

@@ -1,6 +1,6 @@
 # Lektik web application
 
-The web application uses a React frontend built with Vite and a Django REST Framework backend. The standalone NMLS scraper remains a separate utility.
+The web application uses a React frontend built with Vite and a Django Ninja backend. The standalone NMLS scraper remains a separate utility.
 
 ## Requirements
 

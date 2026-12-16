@@ -1,11 +1,10 @@
-from unittest.mock import patch
 from datetime import timedelta
+from unittest.mock import patch
 
-from django.contrib.auth import get_user_model
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import OperationalError
-from django.test import TestCase, override_settings
-from rest_framework.test import APIClient, APITestCase
+from django.test import Client, TestCase, override_settings
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -52,7 +51,7 @@ class HealthCheckTests(TestCase):
         )
 
 
-class RegistrationTests(APITestCase):
+class RegistrationTests(TestCase):
     def setUp(self):
         self.csrf_token = fetch_csrf_token(self.client)
 
@@ -66,7 +65,7 @@ class RegistrationTests(APITestCase):
                 "password": password,
                 "role": Role.ADMIN,
             },
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -91,7 +90,7 @@ class RegistrationTests(APITestCase):
                 "password": "replacement-password",
                 "role": Role.ADMIN,
             },
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -108,7 +107,7 @@ class RegistrationTests(APITestCase):
         response = self.client.post(
             "/api/auth/register",
             {"username": "  ", "password": ""},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -120,7 +119,7 @@ class RegistrationTests(APITestCase):
 
 
 @override_settings(JWT_COOKIE_SECURE=False)
-class JWTEndpointTests(APITestCase):
+class JWTEndpointTests(TestCase):
     def setUp(self):
         self.csrf_token = fetch_csrf_token(self.client)
         self.password = "correct-password"
@@ -134,7 +133,7 @@ class JWTEndpointTests(APITestCase):
         login = self.client.post(
             "/api/auth/login",
             {"username": self.user.username, "password": self.password},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
         self.client.cookies[settings.JWT_ACCESS_COOKIE_NAME] = login.cookies[
@@ -153,11 +152,35 @@ class JWTEndpointTests(APITestCase):
             },
         )
 
+    def test_current_user_rejects_missing_invalid_inactive_and_deleted_users(self):
+        missing = self.client.get("/api/auth/me")
+        self.assertEqual(missing.status_code, 401)
+
+        self.client.cookies[settings.JWT_ACCESS_COOKIE_NAME] = "malformed"
+        malformed = self.client.get("/api/auth/me")
+        self.assertEqual(malformed.status_code, 401)
+
+        access_token = str(RefreshToken.for_user(self.user).access_token)
+        self.client.cookies[settings.JWT_ACCESS_COOKIE_NAME] = access_token
+
+        User.objects.filter(pk=self.user.pk).update(role=Role.ADMIN)
+        updated = self.client.get("/api/auth/me")
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["role"], Role.ADMIN)
+
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        inactive = self.client.get("/api/auth/me")
+        self.assertEqual(inactive.status_code, 401)
+
+        self.user.delete()
+        deleted = self.client.get("/api/auth/me")
+        self.assertEqual(deleted.status_code, 401)
+
     def test_login_sets_http_only_jwt_cookies_without_returning_tokens(self):
         response = self.client.post(
             "/api/auth/login",
             {"username": self.user.username, "password": self.password},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -189,13 +212,13 @@ class JWTEndpointTests(APITestCase):
         unknown = self.client.post(
             "/api/auth/login",
             {"username": "not-a-user", "password": self.password},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
         incorrect = self.client.post(
             "/api/auth/login",
             {"username": self.user.username, "password": "wrong-password"},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -210,7 +233,7 @@ class JWTEndpointTests(APITestCase):
         login = self.client.post(
             "/api/auth/login",
             {"username": self.user.username, "password": self.password},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
         old_refresh = login.cookies[settings.JWT_REFRESH_COOKIE_NAME].value
@@ -218,7 +241,7 @@ class JWTEndpointTests(APITestCase):
         response = self.client.post(
             "/api/auth/refresh",
             {},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -234,7 +257,7 @@ class JWTEndpointTests(APITestCase):
         replay = self.client.post(
             "/api/auth/refresh",
             {},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -248,7 +271,7 @@ class JWTEndpointTests(APITestCase):
         expired_response = self.client.post(
             "/api/auth/refresh",
             {},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -256,7 +279,7 @@ class JWTEndpointTests(APITestCase):
         malformed_response = self.client.post(
             "/api/auth/refresh",
             {},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -275,7 +298,7 @@ class JWTEndpointTests(APITestCase):
         response = self.client.post(
             "/api/auth/refresh",
             {},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -294,7 +317,7 @@ class JWTEndpointTests(APITestCase):
         login = self.client.post(
             "/api/auth/login",
             {"username": self.user.username, "password": self.password},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
         old_refresh = login.cookies[settings.JWT_REFRESH_COOKIE_NAME].value
@@ -302,7 +325,7 @@ class JWTEndpointTests(APITestCase):
         response = self.client.post(
             "/api/auth/logout",
             {},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
 
@@ -321,15 +344,15 @@ class JWTEndpointTests(APITestCase):
         replay = self.client.post(
             "/api/auth/refresh",
             {},
-            format="json",
+            content_type="application/json",
             **csrf_headers(self.csrf_token),
         )
         self.assertEqual(replay.status_code, 401)
 
 
-class ApiCsrfTests(APITestCase):
+class ApiCsrfTests(TestCase):
     def setUp(self):
-        self.client = APIClient(enforce_csrf_checks=True)
+        self.client = Client(enforce_csrf_checks=True)
 
     def test_api_mutations_require_csrf_and_an_allowed_origin(self):
         token = fetch_csrf_token(self.client)
@@ -341,26 +364,26 @@ class ApiCsrfTests(APITestCase):
         missing_token = self.client.post(
             "/api/auth/register",
             registration_data,
-            format="json",
+            content_type="application/json",
             HTTP_ORIGIN=FRONTEND_ORIGIN,
         )
         invalid_token = self.client.post(
             "/api/auth/register",
             registration_data,
-            format="json",
+            content_type="application/json",
             **csrf_headers("invalid-token"),
         )
         untrusted_origin = self.client.post(
             "/api/auth/register",
             registration_data,
-            format="json",
+            content_type="application/json",
             HTTP_ORIGIN="https://attacker.example",
             HTTP_X_CSRF_TOKEN=token,
         )
         allowed_request = self.client.post(
             "/api/auth/register",
             registration_data,
-            format="json",
+            content_type="application/json",
             **csrf_headers(token),
         )
 
@@ -387,7 +410,7 @@ class ApiCsrfTests(APITestCase):
         response = self.client.post(
             "/api/auth/login",
             {"username": user.username, "password": "secure-cookie-password"},
-            format="json",
+            content_type="application/json",
             **csrf_headers(token),
         )
 

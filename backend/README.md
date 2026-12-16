@@ -1,6 +1,6 @@
-# Django REST Framework backend
+# Django Ninja backend
 
-The backend uses Django and Django REST Framework. The React/Vite frontend remains a separate service, and the NMLS scraper remains an independent utility.
+The backend uses Django and Django Ninja. The React/Vite frontend remains a separate service, and the NMLS scraper remains an independent utility.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ Apply Django-owned migrations and start the API:
 .\.venv\Scripts\python.exe backend\django_service\manage.py runserver localhost:8000
 ```
 
-The API health check is available at `http://localhost:8000/health`, and the OpenAPI schema is served at `http://localhost:8000/api/schema`. Django migrations create Django account and authentication tables; they do not create or alter the existing NMLS tables.
+The API health check is available at `http://localhost:8000/health`, and the Django Ninja OpenAPI schema is served at `http://localhost:8000/api/schema`. Django migrations create Django account and authentication tables; they do not create or alter the existing NMLS tables.
 
 Ensure `migrations/003_nmls_scraping_schema.sql` and `migrations/004_company_nmls_details.sql` have been applied to the PostgreSQL database configured by `DATABASE_URL`. These SQL scripts are separate from `manage.py migrate`; the 004 script can be rerun, adds missing company-detail columns, and removes obsolete page-title columns and their stored values.
 

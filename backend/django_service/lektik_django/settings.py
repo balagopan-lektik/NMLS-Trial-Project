@@ -54,9 +54,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'corsheaders',
-    'rest_framework',
     'rest_framework_simplejwt.token_blacklist',
-    'drf_spectacular',
     'accounts',
     'api',
 ]
@@ -121,16 +119,6 @@ CORS_ALLOWED_ORIGINS = list(FRONTEND_ORIGINS)
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_HEADERS = (*default_headers, "x-csrf-token")
 CSRF_TRUSTED_ORIGINS = list(FRONTEND_ORIGINS)
-
-REST_FRAMEWORK = {
-    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    "DEFAULT_AUTHENTICATION_CLASSES": [
-        "api.authentication.CookieJWTAuthentication",
-    ],
-    "DEFAULT_PERMISSION_CLASSES": [
-        "api.permissions.ExplicitRolePermission",
-    ],
-}
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=5),

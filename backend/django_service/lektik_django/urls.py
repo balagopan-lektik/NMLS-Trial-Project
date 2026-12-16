@@ -15,23 +15,14 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import include, path
-from drf_spectacular.views import SpectacularAPIView
-from rest_framework.permissions import AllowAny
+from django.urls import path
 
+from api.ninja_api import api
 from api.views import csrf_token, health
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('health', health, name='health'),
     path('api/auth/csrf', csrf_token, name='csrf'),
-    path(
-        'api/schema',
-        SpectacularAPIView.as_view(
-            authentication_classes=[],
-            permission_classes=[AllowAny],
-        ),
-        name='schema',
-    ),
-    path('api/', include('api.urls')),
+    path('api/', api.urls),
 ]
