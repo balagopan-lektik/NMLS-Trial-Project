@@ -1,144 +1,181 @@
-from django.db import connection
+from django.db.models import Case, F, Func, IntegerField, TextField, Value, When
+from django.db.models.functions import Coalesce, Greatest, NullIf
+
+from api.models import (
+    Company,
+    CompanyLicense,
+    CompanyLicenseStatusHistory,
+    CompanyLicenseTradeName,
+    CompanyName,
+    CompanyRegulatoryAction,
+    EmploymentRelationship,
+    Individual,
+    IndividualLicense,
+    IndividualName,
+    IndividualRegulatoryAction,
+)
 
 
-def _fetch_all(query, parameters=()):
-    with connection.cursor() as cursor:
-        cursor.execute(query, parameters)
-        column_names = [column[0] for column in cursor.description]
-        return [
-            dict(zip(column_names, row))
-            for row in cursor.fetchall()
-        ]
+def _trimmed_nonempty(field_name):
+    return NullIf(Func(F(field_name), function="btrim"), Value(""))
 
 
-def _fetch_one(query, parameters=()):
-    with connection.cursor() as cursor:
-        cursor.execute(query, parameters)
-        row = cursor.fetchone()
-        if row is None:
-            return None
-        column_names = [column[0] for column in cursor.description]
-        return dict(zip(column_names, row))
+def _concat_ws_name(prefix=""):
+    return Func(
+        Value(" "),
+        _trimmed_nonempty(f"{prefix}first_name"),
+        _trimmed_nonempty(f"{prefix}middle_name"),
+        _trimmed_nonempty(f"{prefix}last_name"),
+        function="concat_ws",
+        output_field=TextField(),
+    )
+
+
+def _full_name_expr(prefix=""):
+    return NullIf(
+        _concat_ws_name(prefix),
+        Value("", output_field=TextField()),
+        output_field=TextField(),
+    )
 
 
 def list_individuals():
-    return _fetch_all(
-        """
-        SELECT id, nmls_id,
-               COALESCE(
-                   NULLIF(
-                       concat_ws(
-                           ' ',
-                           NULLIF(btrim(first_name), ''),
-                           NULLIF(btrim(middle_name), ''),
-                           NULLIF(btrim(last_name), '')
-                       ),
-                       ''
-                   ),
-                   'Unnamed individual'
-               ) AS display_name
-        FROM individuals
-        ORDER BY last_name NULLS LAST, first_name NULLS LAST, id
-        """
+    return list(
+        Individual.objects.annotate(
+            display_name=Coalesce(
+                _full_name_expr(),
+                Value("Unnamed individual"),
+                output_field=TextField(),
+            )
+        )
+        .order_by(
+            F("last_name").asc(nulls_last=True),
+            F("first_name").asc(nulls_last=True),
+            "id",
+        )
+        .values("id", "nmls_id", "display_name")
     )
 
 
 def list_companies():
-    return _fetch_all(
-        """
-        SELECT id, nmls_id, legal_name
-        FROM companies
-        ORDER BY legal_name, id
-        """
+    return list(
+        Company.objects.order_by("legal_name", "id").values(
+            "id", "nmls_id", "legal_name"
+        )
     )
 
 
 def get_individual_profile(entity_id, is_admin):
-    profile_fields = (
-        """
-        id, nmls_id, first_name, middle_name, last_name, other_names,
-        prior_other_names, prior_legal_names, phone, fax, created_at
-        """
+    fields = (
+        (
+            "id",
+            "nmls_id",
+            "first_name",
+            "middle_name",
+            "last_name",
+            "other_names",
+            "prior_other_names",
+            "prior_legal_names",
+            "phone",
+            "fax",
+            "created_at",
+            "display_name",
+        )
         if is_admin
-        else """
-        nmls_id, first_name, middle_name, last_name, phone, fax, other_names,
-        prior_other_names, prior_legal_names
-        """
+        else (
+            "nmls_id",
+            "first_name",
+            "middle_name",
+            "last_name",
+            "phone",
+            "fax",
+            "other_names",
+            "prior_other_names",
+            "prior_legal_names",
+            "display_name",
+        )
     )
-    individual = _fetch_one(
-        f"""
-        SELECT {profile_fields},
-               NULLIF(
-                   concat_ws(
-                       ' ',
-                       NULLIF(btrim(first_name), ''),
-                       NULLIF(btrim(middle_name), ''),
-                       NULLIF(btrim(last_name), '')
-                   ),
-                   ''
-               ) AS display_name
-        FROM individuals
-        WHERE id = %s
-        """,
-        (entity_id,),
+    individual = (
+        Individual.objects.filter(id=entity_id)
+        .annotate(display_name=_full_name_expr())
+        .values(*fields)
+        .first()
     )
     if individual is None:
         return None
 
-    regulatory_actions = _fetch_all(
-        """
-        SELECT id, action_source, authority_type, action_type,
-               issue_date, summary, source_url, created_at
-        FROM individual_regulatory_actions
-        WHERE individual_id = %s
-        ORDER BY issue_date NULLS LAST, id
-        """,
-        (entity_id,),
+    regulatory_actions = list(
+        IndividualRegulatoryAction.objects.filter(individual_id=entity_id)
+        .order_by(F("issue_date").asc(nulls_last=True), "id")
+        .values(
+            "id",
+            "action_source",
+            "authority_type",
+            "action_type",
+            "issue_date",
+            "summary",
+            "source_url",
+            "created_at",
+        )
     )
     related = {}
     if is_admin:
         related = {
-            "names": _fetch_all(
-                """
-                SELECT id, name, name_type, created_at
-                FROM individual_names
-                WHERE individual_id = %s
-                ORDER BY name_type, name, id
-                """,
-                (entity_id,),
+            "names": list(
+                IndividualName.objects.filter(individual_id=entity_id)
+                .order_by("name_type", "name", "id")
+                .values("id", "name", "name_type", "created_at")
             ),
-            "licenses": _fetch_all(
-                """
-                SELECT id, regulator_name, license_type, license_status,
-                       license_number, original_issue_date, expiration_date,
-                       created_at
-                FROM individual_licenses
-                WHERE individual_id = %s
-                ORDER BY
-                    CASE
-                        WHEN lower(license_status) IN ('approved', 'active')
-                            THEN 0
-                        ELSE 1
-                    END,
-                    GREATEST(original_issue_date, expiration_date)
-                        DESC NULLS LAST,
-                    id
-                """,
-                (entity_id,),
+            "licenses": list(
+                IndividualLicense.objects.filter(individual_id=entity_id)
+                .annotate(
+                    _status_priority=Case(
+                        When(
+                            license_status__iregex=r"^(approved|active)$",
+                            then=Value(0),
+                        ),
+                        default=Value(1),
+                        output_field=IntegerField(),
+                    ),
+                    _latest_date=Greatest(
+                        "original_issue_date", "expiration_date"
+                    ),
+                )
+                .order_by(
+                    "_status_priority",
+                    F("_latest_date").desc(nulls_last=True),
+                    "id",
+                )
+                .values(
+                    "id",
+                    "regulator_name",
+                    "license_type",
+                    "license_status",
+                    "license_number",
+                    "original_issue_date",
+                    "expiration_date",
+                    "created_at",
+                )
             ),
-            "employment_relationships": _fetch_all(
-                """
-                SELECT er.id, er.company_id, er.individual_id,
-                       er.authorization_status, er.is_active, er.start_date,
-                       er.end_date, er.created_at,
-                       c.nmls_id AS company_nmls_id,
-                       c.legal_name AS company_legal_name
-                FROM employment_relationships er
-                JOIN companies c ON c.id = er.company_id
-                WHERE er.individual_id = %s
-                ORDER BY er.start_date NULLS LAST, er.id
-                """,
-                (entity_id,),
+            "employment_relationships": list(
+                EmploymentRelationship.objects.filter(individual_id=entity_id)
+                .annotate(
+                    company_nmls_id=F("company__nmls_id"),
+                    company_legal_name=F("company__legal_name"),
+                )
+                .order_by(F("start_date").asc(nulls_last=True), "id")
+                .values(
+                    "id",
+                    "company_id",
+                    "individual_id",
+                    "authorization_status",
+                    "is_active",
+                    "start_date",
+                    "end_date",
+                    "created_at",
+                    "company_nmls_id",
+                    "company_legal_name",
+                )
             ),
         }
 
@@ -150,27 +187,51 @@ def get_individual_profile(entity_id, is_admin):
 
 
 def get_company_profile(entity_id, is_admin):
-    profile_fields = (
-        """
-        id, nmls_id, legal_name, trade_name, phone, fax, website,
-        created_at, street_address, mailing_address, toll_free_number, email,
-        sponsored_mlos, fiscal_year_end, formed_in, date_formed, stock_symbol,
-        business_structure, has_regulatory_actions, active_branch_count,
-        inactive_branch_count, branches_url
-        """
+    fields = (
+        (
+            "id",
+            "nmls_id",
+            "legal_name",
+            "trade_name",
+            "phone",
+            "fax",
+            "website",
+            "created_at",
+            "street_address",
+            "mailing_address",
+            "toll_free_number",
+            "email",
+            "sponsored_mlos",
+            "fiscal_year_end",
+            "formed_in",
+            "date_formed",
+            "stock_symbol",
+            "business_structure",
+            "has_regulatory_actions",
+            "active_branch_count",
+            "inactive_branch_count",
+            "branches_url",
+            "display_name",
+        )
         if is_admin
-        else """
-        nmls_id, legal_name, street_address, mailing_address, phone,
-        toll_free_number, fax, website, email
-        """
+        else (
+            "nmls_id",
+            "legal_name",
+            "street_address",
+            "mailing_address",
+            "phone",
+            "toll_free_number",
+            "fax",
+            "website",
+            "email",
+            "display_name",
+        )
     )
-    company = _fetch_one(
-        f"""
-        SELECT {profile_fields}, legal_name AS display_name
-        FROM companies
-        WHERE id = %s
-        """,
-        (entity_id,),
+    company = (
+        Company.objects.filter(id=entity_id)
+        .annotate(display_name=F("legal_name"))
+        .values(*fields)
+        .first()
     )
     if company is None:
         return None
@@ -178,94 +239,137 @@ def get_company_profile(entity_id, is_admin):
     related = {}
     if is_admin:
         related = {
-            "names": _fetch_all(
-                """
-                SELECT id, name, name_type, created_at
-                FROM company_names
-                WHERE company_id = %s
-                ORDER BY name_type, name, id
-                """,
-                (entity_id,),
+            "names": list(
+                CompanyName.objects.filter(company_id=entity_id)
+                .order_by("name_type", "name", "id")
+                .values("id", "name", "name_type", "created_at")
             ),
-            "licenses": _fetch_all(
-                """
-                SELECT cl.id, cl.company_id, cl.nmls_license_record_id,
-                       cl.regulator_id, cl.resident_agent_id, cl.license_name,
-                       cl.license_number, cl.authorized_to_conduct_business,
-                       cl.is_active, cl.original_issue_date, cl.license_status,
-                       cl.status_date, cl.renewed_through, cl.created_at,
-                       r.name AS regulator_name, r.home_url AS regulator_home_url,
-                       r.complaint_url AS regulator_complaint_url,
-                       ra.company_name AS agent_company_name, ra.agent_name,
-                       ra.title AS agent_title, ra.address AS agent_address,
-                       ra.phone AS agent_phone, ra.fax AS agent_fax
-                FROM company_licenses cl
-                JOIN regulators r ON r.id = cl.regulator_id
-                LEFT JOIN resident_agents ra ON ra.id = cl.resident_agent_id
-                WHERE cl.company_id = %s
-                ORDER BY cl.is_active DESC,
-                         GREATEST(cl.status_date, cl.original_issue_date)
-                             DESC NULLS LAST,
-                         cl.id
-                """,
-                (entity_id,),
+            "licenses": list(
+                CompanyLicense.objects.filter(company_id=entity_id)
+                .annotate(
+                    regulator_name=F("regulator__name"),
+                    regulator_home_url=F("regulator__home_url"),
+                    regulator_complaint_url=F("regulator__complaint_url"),
+                    agent_company_name=F("resident_agent__company_name"),
+                    agent_name=F("resident_agent__agent_name"),
+                    agent_title=F("resident_agent__title"),
+                    agent_address=F("resident_agent__address"),
+                    agent_phone=F("resident_agent__phone"),
+                    agent_fax=F("resident_agent__fax"),
+                    _latest_date=Greatest("status_date", "original_issue_date"),
+                )
+                .order_by(
+                    "-is_active",
+                    F("_latest_date").desc(nulls_last=True),
+                    "id",
+                )
+                .values(
+                    "id",
+                    "company_id",
+                    "nmls_license_record_id",
+                    "regulator_id",
+                    "resident_agent_id",
+                    "license_name",
+                    "license_number",
+                    "authorized_to_conduct_business",
+                    "is_active",
+                    "original_issue_date",
+                    "license_status",
+                    "status_date",
+                    "renewed_through",
+                    "created_at",
+                    "regulator_name",
+                    "regulator_home_url",
+                    "regulator_complaint_url",
+                    "agent_company_name",
+                    "agent_name",
+                    "agent_title",
+                    "agent_address",
+                    "agent_phone",
+                    "agent_fax",
+                )
             ),
-            "license_trade_names": _fetch_all(
-                """
-                SELECT cltn.id, cltn.company_license_id, cltn.trade_name,
-                       cl.license_name, cl.license_number,
-                       cl.nmls_license_record_id
-                FROM company_license_trade_names cltn
-                JOIN company_licenses cl
-                  ON cl.id = cltn.company_license_id
-                WHERE cl.company_id = %s
-                ORDER BY cl.id, cltn.trade_name
-                """,
-                (entity_id,),
+            "license_trade_names": list(
+                CompanyLicenseTradeName.objects.filter(
+                    company_license__company_id=entity_id
+                )
+                .annotate(
+                    license_name=F("company_license__license_name"),
+                    license_number=F("company_license__license_number"),
+                    nmls_license_record_id=F(
+                        "company_license__nmls_license_record_id"
+                    ),
+                )
+                .order_by("company_license_id", "trade_name")
+                .values(
+                    "id",
+                    "company_license_id",
+                    "trade_name",
+                    "license_name",
+                    "license_number",
+                    "nmls_license_record_id",
+                )
             ),
-            "license_status_history": _fetch_all(
-                """
-                SELECT clsh.id, clsh.company_license_id, clsh.start_date,
-                       clsh.end_date, clsh.end_status_label,
-                       clsh.authorized_to_conduct_business, cl.license_name,
-                       cl.license_number, cl.nmls_license_record_id
-                FROM company_license_status_history clsh
-                JOIN company_licenses cl
-                  ON cl.id = clsh.company_license_id
-                WHERE cl.company_id = %s
-                ORDER BY cl.id, clsh.start_date
-                """,
-                (entity_id,),
+            "license_status_history": list(
+                CompanyLicenseStatusHistory.objects.filter(
+                    company_license__company_id=entity_id
+                )
+                .annotate(
+                    license_name=F("company_license__license_name"),
+                    license_number=F("company_license__license_number"),
+                    nmls_license_record_id=F(
+                        "company_license__nmls_license_record_id"
+                    ),
+                )
+                .order_by("company_license_id", "start_date")
+                .values(
+                    "id",
+                    "company_license_id",
+                    "start_date",
+                    "end_date",
+                    "end_status_label",
+                    "authorized_to_conduct_business",
+                    "license_name",
+                    "license_number",
+                    "nmls_license_record_id",
+                )
             ),
-            "regulatory_actions": _fetch_all(
-                """
-                SELECT id, company_id, regulator_name, regulator_url,
-                       action_type, action_date, multi_state_action_id,
-                       docket_number, document_title, document_url, created_at
-                FROM company_regulatory_actions
-                WHERE company_id = %s
-                ORDER BY action_date NULLS LAST, id
-                """,
-                (entity_id,),
+            "regulatory_actions": list(
+                CompanyRegulatoryAction.objects.filter(company_id=entity_id)
+                .order_by(F("action_date").asc(nulls_last=True), "id")
+                .values(
+                    "id",
+                    "company_id",
+                    "regulator_name",
+                    "regulator_url",
+                    "action_type",
+                    "action_date",
+                    "multi_state_action_id",
+                    "docket_number",
+                    "document_title",
+                    "document_url",
+                    "created_at",
+                )
             ),
-            "employment_relationships": _fetch_all(
-                """
-                SELECT er.id, er.company_id, er.individual_id,
-                       er.authorization_status, er.is_active, er.start_date,
-                       er.end_date, er.created_at,
-                       i.nmls_id AS individual_nmls_id,
-                       concat_ws(
-                           ' ',
-                           NULLIF(btrim(i.first_name), ''),
-                           NULLIF(btrim(i.middle_name), ''),
-                           NULLIF(btrim(i.last_name), '')
-                       ) AS individual_name
-                FROM employment_relationships er
-                JOIN individuals i ON i.id = er.individual_id
-                WHERE er.company_id = %s
-                ORDER BY er.start_date NULLS LAST, er.id
-                """,
-                (entity_id,),
+            "employment_relationships": list(
+                EmploymentRelationship.objects.filter(company_id=entity_id)
+                .annotate(
+                    individual_nmls_id=F("individual__nmls_id"),
+                    individual_name=_concat_ws_name("individual__"),
+                )
+                .order_by(F("start_date").asc(nulls_last=True), "id")
+                .values(
+                    "id",
+                    "company_id",
+                    "individual_id",
+                    "authorization_status",
+                    "is_active",
+                    "start_date",
+                    "end_date",
+                    "created_at",
+                    "individual_nmls_id",
+                    "individual_name",
+                )
             ),
         }
 

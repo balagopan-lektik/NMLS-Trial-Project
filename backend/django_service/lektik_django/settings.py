@@ -103,6 +103,7 @@ DATABASES = {
 }
 
 AUTH_USER_MODEL = "accounts.User"
+MIGRATION_MODULES = {"api": None}
 
 FRONTEND_ORIGINS = tuple(
     origin.strip()
