@@ -1,12 +1,10 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import {
-  CompanyProfilePage,
-  DirectoryPage,
-  IndividualProfilePage,
-  LoginPage,
-  NotFoundPage,
-  RegisterPage,
-} from "./pages.jsx";
+import { CompanyProfilePage } from "./pages/CompanyProfilePage.jsx";
+import { DirectoryPage } from "./pages/DirectoryPage.jsx";
+import { IndividualProfilePage } from "./pages/IndividualProfilePage.jsx";
+import { LoginPage } from "./pages/LoginPage.jsx";
+import { NotFoundPage } from "./pages/NotFoundPage.jsx";
+import { RegisterPage } from "./pages/RegisterPage.jsx";
 
 function App() {
   return (

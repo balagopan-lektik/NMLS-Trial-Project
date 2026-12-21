@@ -5,13 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { api, ApiError } from "../src/api.js";
-import {
-  CompanyProfilePage,
-  DirectoryPage,
-  IndividualProfilePage,
-  LoginPage,
-  RegisterPage,
-} from "../src/pages.jsx";
+import { CompanyProfilePage } from "../src/pages/CompanyProfilePage.jsx";
+import { DirectoryPage } from "../src/pages/DirectoryPage.jsx";
+import { IndividualProfilePage } from "../src/pages/IndividualProfilePage.jsx";
+import { LoginPage } from "../src/pages/LoginPage.jsx";
+import { RegisterPage } from "../src/pages/RegisterPage.jsx";
 
 afterEach(() => {
   cleanup();
