@@ -3,6 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api.js";
 import { PageShell } from "../components/PageShell.jsx";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { useCurrentUserQuery, useLogoutMutation } from "../hooks/useAuth.js";
 
 const individualRoles = new Set(["admin", "general", "individual"]);
@@ -43,34 +46,53 @@ export function DirectoryPage() {
   if (activeError && !isUnauthorized) {
     return (
       <PageShell title="Entity directory">
-        <p role="alert">{activeError.message}</p>
-        <button className="app-button" onClick={logout} type="button">
+        <Alert variant="destructive">
+          <AlertDescription>{activeError.message}</AlertDescription>
+        </Alert>
+        <Button onClick={logout} type="button">
           Log out
-        </button>
+        </Button>
       </PageShell>
     );
   }
   if (!user || !entities) {
     return (
       <PageShell title="Entity directory">
-        <p role="status">Loading directory...</p>
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading directory...
+        </p>
       </PageShell>
     );
   }
 
   return (
     <PageShell title="Entity directory">
-      <p>You are logged in with {user.role}.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm text-muted-foreground">
+          You are logged in with {user.role}.
+        </p>
+        <Badge variant="secondary">{user.role}</Badge>
+      </div>
       {individualRoles.has(user.role) && (
-        <section aria-labelledby="individuals-heading">
-          <h2 id="individuals-heading">Individuals</h2>
+        <section aria-labelledby="individuals-heading" className="space-y-2">
+          <h2
+            id="individuals-heading"
+            className="text-lg font-semibold text-primary"
+          >
+            Individuals
+          </h2>
           {entities.individuals.length === 0 ? (
-            <p>No individuals found.</p>
+            <p className="text-sm text-muted-foreground">
+              No individuals found.
+            </p>
           ) : (
-            <ul>
+            <ul className="space-y-1.5 pl-5 list-disc">
               {entities.individuals.map((individual) => (
                 <li key={individual.id}>
-                  <Link to={`/individuals/${encodeURIComponent(individual.id)}`}>
+                  <Link
+                    to={`/individuals/${encodeURIComponent(individual.id)}`}
+                    className="font-semibold text-accent-foreground hover:underline"
+                  >
                     {individual.display_name || "Unnamed individual"} (NMLS ID:{" "}
                     {individual.nmls_id})
                   </Link>
@@ -81,15 +103,23 @@ export function DirectoryPage() {
         </section>
       )}
       {companyRoles.has(user.role) && (
-        <section aria-labelledby="companies-heading">
-          <h2 id="companies-heading">Companies</h2>
+        <section aria-labelledby="companies-heading" className="space-y-2">
+          <h2
+            id="companies-heading"
+            className="text-lg font-semibold text-primary"
+          >
+            Companies
+          </h2>
           {entities.companies.length === 0 ? (
-            <p>No companies found.</p>
+            <p className="text-sm text-muted-foreground">No companies found.</p>
           ) : (
-            <ul>
+            <ul className="space-y-1.5 pl-5 list-disc">
               {entities.companies.map((company) => (
                 <li key={company.id}>
-                  <Link to={`/companies/${encodeURIComponent(company.id)}`}>
+                  <Link
+                    to={`/companies/${encodeURIComponent(company.id)}`}
+                    className="font-semibold text-accent-foreground hover:underline"
+                  >
                     {company.legal_name} (NMLS ID: {company.nmls_id})
                   </Link>
                 </li>
@@ -98,9 +128,9 @@ export function DirectoryPage() {
           )}
         </section>
       )}
-      <button className="app-button" onClick={logout} type="button">
+      <Button onClick={logout} type="button">
         Log out
-      </button>
+      </Button>
     </PageShell>
   );
 }

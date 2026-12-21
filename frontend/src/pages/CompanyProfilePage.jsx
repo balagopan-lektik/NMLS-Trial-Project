@@ -1,3 +1,9 @@
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { useParams } from "react-router-dom";
 import { api } from "../api.js";
 import { BasicInformation } from "../components/profile/BasicInformation.jsx";
@@ -169,54 +175,64 @@ export function CompanyProfilePage() {
             (hasValue(company.active_branch_count) ||
               hasValue(company.inactive_branch_count) ||
               branchUrl) && (
-              <details className="profile-card profile-disclosure">
-                <summary>Branch Summary</summary>
-                <DataFields
-                  className="profile-fields"
-                  fields={[
-                    {
-                      label: "Active Branch Count",
-                      value: formatCount(company.active_branch_count),
-                    },
-                    {
-                      label: "Inactive Branch Count",
-                      value: formatCount(company.inactive_branch_count),
-                    },
-                    {
-                      label: "Branches Page",
-                      value: branchUrl
-                        ? "Open branch information on NMLS Consumer Access"
-                        : undefined,
-                      href: branchUrl ?? undefined,
-                      target: branchUrl ? "_blank" : undefined,
-                      rel: branchUrl ? "noopener noreferrer" : undefined,
-                    },
-                  ]}
-                />
-              </details>
+              <Card>
+                <CardContent className="p-5">
+                  <Collapsible>
+                    <CollapsibleTrigger>Branch Summary</CollapsibleTrigger>
+                    <CollapsibleContent className="mt-3">
+                      <DataFields
+                        fields={[
+                          {
+                            label: "Active Branch Count",
+                            value: formatCount(company.active_branch_count),
+                          },
+                          {
+                            label: "Inactive Branch Count",
+                            value: formatCount(company.inactive_branch_count),
+                          },
+                          {
+                            label: "Branches Page",
+                            value: branchUrl
+                              ? "Open branch information on NMLS Consumer Access"
+                              : undefined,
+                            href: branchUrl ?? undefined,
+                            target: branchUrl ? "_blank" : undefined,
+                            rel: branchUrl ? "noopener noreferrer" : undefined,
+                          },
+                        ]}
+                      />
+                    </CollapsibleContent>
+                  </Collapsible>
+                </CardContent>
+              </Card>
             )}
           {isAdmin && <LicenseSection licenses={licenses} />}
           {isAdmin && (
-            <RecordsSection
+            <RecordsDisclosure
+              defaultVisible={3}
               id="RegulatoryActions"
               records={actions}
+              summaryFields={["id", "company_id", "regulator_name"]}
               title="Regulatory Actions"
             />
           )}
           {isAdmin && (
-            <RecordsDisclosure
+            <RecordsSection
+              defaultVisible={3}
               records={related.employment_relationships ?? []}
               title="Employment Relationships"
             />
           )}
           {isAdmin && (
             <RecordsSection
+              defaultVisible={3}
               records={related.license_trade_names ?? []}
               title="License Trade Names"
             />
           )}
           {isAdmin && (
             <RecordsSection
+              defaultVisible={3}
               records={related.license_status_history ?? []}
               title="License Status History"
             />

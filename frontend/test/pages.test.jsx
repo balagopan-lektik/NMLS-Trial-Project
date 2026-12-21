@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -283,28 +283,33 @@ describe("role-aware entity directory", () => {
       expect(screen.queryByText("Fax:")).toBeNull();
       expect(screen.queryByText("Employment History")).toBeTruthy();
 
-      const additionalFields = screen.getByText(
-        "Additional stored individual fields",
-      ).closest("details");
-      expect(additionalFields.open).toBe(false);
-      await user.click(screen.getByText("Additional stored individual fields"));
-      expect(additionalFields.open).toBe(true);
+      const additionalFields = screen.getByRole("button", {
+        name: "Additional stored individual fields",
+      });
+      expect(additionalFields.getAttribute("aria-expanded")).toBe("false");
+      await user.click(additionalFields);
+      expect(additionalFields.getAttribute("aria-expanded")).toBe("true");
       expect(screen.getByText("created at")).toBeTruthy();
 
-      const licenseDisclosure = screen.getByText(
-        "View all licenses (1 more)",
-      ).closest("details");
-      expect(licenseDisclosure.open).toBe(false);
-      await user.click(screen.getByText("View all licenses (1 more)"));
-      expect(licenseDisclosure.open).toBe(true);
+      const licenseDisclosure = screen.getByRole("button", {
+        name: "View all licenses (3 more)",
+      });
+      expect(licenseDisclosure.getAttribute("aria-expanded")).toBe("false");
+      await user.click(licenseDisclosure);
+      expect(licenseDisclosure.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.queryByText("LICENSE-6")).toBeNull();
+      const licenseDetailButtons = screen.getAllByRole("button", {
+        name: "More details",
+      });
+      await user.click(licenseDetailButtons[licenseDetailButtons.length - 1]);
       expect(screen.getByText("LICENSE-6")).toBeTruthy();
 
-      const employmentDisclosure = screen
-        .getByText("Employment History")
-        .closest("details");
-      expect(employmentDisclosure.open).toBe(false);
-      await user.click(screen.getByText("Employment History"));
-      expect(employmentDisclosure.open).toBe(true);
+      const employmentDisclosure = screen.getByRole("button", {
+        name: "Employment History",
+      });
+      expect(employmentDisclosure.getAttribute("aria-expanded")).toBe("false");
+      await user.click(employmentDisclosure);
+      expect(employmentDisclosure.getAttribute("aria-expanded")).toBe("true");
       expect(screen.getByText("Example Company")).toBeTruthy();
     });
 
@@ -398,10 +403,24 @@ describe("role-aware entity directory", () => {
         },
         related: {
           names: [],
-          licenses: [],
-          regulatory_actions: [],
+          licenses: Array.from({ length: 5 }, (_, index) => ({
+            id: index + 1,
+            regulator_name: `License-Reg-${index + 1}`,
+            license_name: `Mortgage License ${index + 1}`,
+            license_status: "Approved",
+            license_number: `CO-LICENSE-${index + 1}`,
+          })),
+          regulatory_actions: Array.from({ length: 4 }, (_, index) => ({
+            id: index + 1,
+            company_id: 9,
+            regulator_name: `Regulator-${index + 1}`,
+            action_type: `Consent Order ${index + 1}`,
+          })),
           employment_relationships: [],
-          license_trade_names: [],
+          license_trade_names: Array.from({ length: 5 }, (_, index) => ({
+            id: index + 1,
+            trade_name: `TRADE-${index + 1}`,
+          })),
           license_status_history: [],
         },
       });
@@ -412,12 +431,12 @@ describe("role-aware entity directory", () => {
       );
 
       expect(await screen.findByText("Branch Summary")).toBeTruthy();
-      const branchDisclosure = screen
-        .getByText("Branch Summary")
-        .closest("details");
-      expect(branchDisclosure.open).toBe(false);
-      await user.click(screen.getByText("Branch Summary"));
-      expect(branchDisclosure.open).toBe(true);
+      const branchDisclosure = screen.getByRole("button", {
+        name: "Branch Summary",
+      });
+      expect(branchDisclosure.getAttribute("aria-expanded")).toBe("false");
+      await user.click(branchDisclosure);
+      expect(branchDisclosure.getAttribute("aria-expanded")).toBe("true");
       expect(screen.getByText("7")).toBeTruthy();
       expect(
         screen.getByRole("link", {
@@ -426,6 +445,63 @@ describe("role-aware entity directory", () => {
       ).toBe(
         "https://www.nmlsconsumeraccess.org/EntityDetails.aspx/Branches/CO-9",
       );
+
+      expect(screen.getByText("License-Reg-3")).toBeTruthy();
+      expect(screen.queryByText("CO-LICENSE-3")).toBeNull();
+      expect(screen.queryByText("CO-LICENSE-5")).toBeNull();
+      const companyLicenseDisclosure = screen.getByRole("button", {
+        name: "View all licenses (2 more)",
+      });
+      expect(companyLicenseDisclosure.getAttribute("aria-expanded")).toBe(
+        "false",
+      );
+      await user.click(companyLicenseDisclosure);
+      expect(companyLicenseDisclosure.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      expect(screen.getByText("License-Reg-5")).toBeTruthy();
+      expect(screen.queryByText("CO-LICENSE-5")).toBeNull();
+
+      const detailButtons = screen.getAllByRole("button", {
+        name: "More details",
+      });
+      await user.click(detailButtons[4]);
+      expect(screen.getByText("CO-LICENSE-5")).toBeTruthy();
+
+      expect(screen.queryByText("Regulator-1")).toBeNull();
+      const companyRegulatoryDisclosure = screen.getByRole("button", {
+        name: "Regulatory Actions",
+      });
+      expect(companyRegulatoryDisclosure.getAttribute("aria-expanded")).toBe(
+        "false",
+      );
+      await user.click(companyRegulatoryDisclosure);
+      expect(companyRegulatoryDisclosure.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      expect(screen.getByText("Regulator-1")).toBeTruthy();
+      expect(screen.queryByText("Regulator-4")).toBeNull();
+      expect(screen.queryByText("Consent Order 1")).toBeNull();
+
+      const regulatorySection = document.getElementById("RegulatoryActions");
+      const regulatoryDetails = within(regulatorySection).getAllByRole(
+        "button",
+        { name: "More details" },
+      );
+      await user.click(regulatoryDetails[0]);
+      expect(screen.getByText("Consent Order 1")).toBeTruthy();
+
+      await user.click(
+        screen.getByRole("button", { name: "View all (1 more)" }),
+      );
+      expect(screen.getByText("Regulator-4")).toBeTruthy();
+
+      expect(screen.getByText("TRADE-3")).toBeTruthy();
+      expect(screen.queryByText("TRADE-5")).toBeNull();
+      await user.click(
+        screen.getByRole("button", { name: "View all (2 more)" }),
+      );
+      expect(screen.getByText("TRADE-5")).toBeTruthy();
     });
   });
 });

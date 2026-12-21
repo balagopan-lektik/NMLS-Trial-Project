@@ -4,7 +4,12 @@ import { PageShell } from "../components/PageShell.jsx";
 export function NotFoundPage() {
   return (
     <PageShell title="Page not found">
-      <Link to="/login">Return to login</Link>
+      <Link
+        to="/login"
+        className="font-semibold text-accent-foreground hover:underline"
+      >
+        Return to login
+      </Link>
     </PageShell>
   );
 }
