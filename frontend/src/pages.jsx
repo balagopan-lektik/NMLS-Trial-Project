@@ -1,6 +1,28 @@
 import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "./api.js";
+
+function useCurrentUserQuery() {
+  return useQuery({
+    queryKey: ["auth", "me"],
+    queryFn: () => api.getCurrentUser(),
+  });
+}
+
+function useLogoutMutation() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.logout(),
+    onSuccess: () => {
+      navigate("/login", { replace: true });
+      setTimeout(() => {
+        queryClient.clear();
+      }, 0);
+    },
+  });
+}
 
 function PageShell({ title, children }) {
   return (
@@ -20,23 +42,22 @@ function PageShell({ title, children }) {
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    setError("");
-    setSubmitting(true);
-    try {
-      await api.login({ username, password });
+  const loginMutation = useMutation({
+    mutationFn: (credentials) => api.login(credentials),
+    onSuccess: (user) => {
+      queryClient.setQueryData(["auth", "me"], user);
       navigate("/dashboard", { replace: true });
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setSubmitting(false);
-    }
+    },
+  });
+  const error = loginMutation.error?.message ?? "";
+  const submitting = loginMutation.isPending;
+
+  function submit(event) {
+    event.preventDefault();
+    loginMutation.mutate({ username, password });
   }
 
   return (
@@ -77,23 +98,18 @@ export function LoginPage() {
 export function RegisterPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const registerMutation = useMutation({
+    mutationFn: (credentials) => api.register(credentials),
+  });
+  const error = registerMutation.error?.message ?? "";
+  const success = registerMutation.data
+    ? `${registerMutation.data.message}. Please sign in.`
+    : "";
+  const submitting = registerMutation.isPending;
 
-  async function submit(event) {
+  function submit(event) {
     event.preventDefault();
-    setError("");
-    setSuccess("");
-    setSubmitting(true);
-    try {
-      const result = await api.register({ username, password });
-      setSuccess(`${result.message}. Please sign in.`);
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setSubmitting(false);
-    }
+    registerMutation.mutate({ username, password });
   }
 
   return (
@@ -137,56 +153,40 @@ const companyRoles = new Set(["admin", "general", "company"]);
 
 export function DirectoryPage() {
   const navigate = useNavigate();
-  const [user, setUser] = useState(null);
-  const [entities, setEntities] = useState(null);
-  const [error, setError] = useState("");
+  const userQuery = useCurrentUserQuery();
+  const entitiesQuery = useQuery({
+    queryKey: ["entities"],
+    queryFn: () => api.listEntities(),
+    enabled: Boolean(userQuery.data),
+  });
+  const logoutMutation = useLogoutMutation();
 
   useEffect(() => {
-    let active = true;
-
-    async function loadDirectory() {
-      try {
-        const currentUser = await api.getCurrentUser();
-        const directory = await api.listEntities();
-        if (active) {
-          setUser(currentUser);
-          setEntities(directory);
-        }
-      } catch (requestError) {
-        if (!active) {
-          return;
-        }
-        if (
-          requestError instanceof ApiError &&
-          requestError.status === 401
-        ) {
-          navigate("/login", { replace: true });
-          return;
-        }
-        setError(requestError.message);
-      }
-    }
-
-    loadDirectory();
-    return () => {
-      active = false;
-    };
-  }, [navigate]);
-
-  async function logout() {
-    setError("");
-    try {
-      await api.logout();
+    if (
+      (userQuery.error instanceof ApiError &&
+        userQuery.error.status === 401) ||
+      (entitiesQuery.error instanceof ApiError &&
+        entitiesQuery.error.status === 401)
+    ) {
       navigate("/login", { replace: true });
-    } catch (requestError) {
-      setError(requestError.message);
     }
+  }, [entitiesQuery.error, navigate, userQuery.error]);
+
+  function logout() {
+    logoutMutation.mutate();
   }
 
-  if (error) {
+  const activeError =
+    userQuery.error ?? entitiesQuery.error ?? logoutMutation.error;
+  const isUnauthorized =
+    activeError instanceof ApiError && activeError.status === 401;
+  const user = userQuery.data;
+  const entities = entitiesQuery.data;
+
+  if (activeError && !isUnauthorized) {
     return (
       <PageShell title="Entity directory">
-        <p role="alert">{error}</p>
+        <p role="alert">{activeError.message}</p>
         <button className="app-button" onClick={logout} type="button">
           Log out
         </button>
@@ -250,7 +250,11 @@ export function DirectoryPage() {
 
 export function IndividualProfilePage() {
   const { id } = useParams();
-  const profileState = useProfileData(api.getIndividual, id);
+  const profileState = useProfileData(
+    "individual",
+    (entityId) => api.getIndividual(entityId),
+    id,
+  );
   const individual = profileState.profile?.individual;
   const related = profileState.profile?.related ?? {};
   const actions = profileState.profile?.regulatory_actions ?? [];
@@ -353,7 +357,11 @@ export function IndividualProfilePage() {
 
 export function CompanyProfilePage() {
   const { id } = useParams();
-  const profileState = useProfileData(api.getCompany, id);
+  const profileState = useProfileData(
+    "company",
+    (entityId) => api.getCompany(entityId),
+    id,
+  );
   const company = profileState.profile?.company;
   const related = profileState.profile?.related ?? {};
   const isAdmin = profileState.user?.role === "admin";
@@ -552,62 +560,41 @@ export function CompanyProfilePage() {
   );
 }
 
-function useProfileData(loadProfile, id) {
+function useProfileData(entityType, loadProfile, id) {
   const navigate = useNavigate();
-  const [state, setState] = useState({
-    loading: true,
-    user: null,
-    profile: null,
-    error: "",
+  const userQuery = useCurrentUserQuery();
+  const profileQuery = useQuery({
+    queryKey: [entityType, id],
+    queryFn: () => loadProfile(id),
+    enabled: Boolean(userQuery.data),
   });
+  const logoutMutation = useLogoutMutation();
 
   useEffect(() => {
-    let active = true;
-    setState({ loading: true, user: null, profile: null, error: "" });
-
-    async function load() {
-      try {
-        const user = await api.getCurrentUser();
-        const profile = await loadProfile(id);
-        if (active) {
-          setState({ loading: false, user, profile, error: "" });
-        }
-      } catch (requestError) {
-        if (!active) {
-          return;
-        }
-        if (
-          requestError instanceof ApiError &&
-          requestError.status === 401
-        ) {
-          navigate("/login", { replace: true });
-          return;
-        }
-        setState({
-          loading: false,
-          user: null,
-          profile: null,
-          error: requestError.message,
-        });
-      }
-    }
-
-    load();
-    return () => {
-      active = false;
-    };
-  }, [id, loadProfile, navigate]);
-
-  async function logout() {
-    try {
-      await api.logout();
+    if (
+      (userQuery.error instanceof ApiError &&
+        userQuery.error.status === 401) ||
+      (profileQuery.error instanceof ApiError &&
+        profileQuery.error.status === 401)
+    ) {
       navigate("/login", { replace: true });
-    } catch (requestError) {
-      setState((current) => ({ ...current, error: requestError.message }));
     }
-  }
+  }, [navigate, profileQuery.error, userQuery.error]);
 
-  return { ...state, logout };
+  const activeError =
+    userQuery.error ?? profileQuery.error ?? logoutMutation.error;
+  const isUnauthorized =
+    activeError instanceof ApiError && activeError.status === 401;
+
+  return {
+    loading:
+      userQuery.isLoading ||
+      (Boolean(userQuery.data) && profileQuery.isLoading),
+    user: userQuery.data ?? null,
+    profile: profileQuery.data ?? null,
+    error: isUnauthorized ? "" : (activeError?.message ?? ""),
+    logout: () => logoutMutation.mutate(),
+  };
 }
 
 function ProfileFrame({ error, loading, onLogout, title, type, children }) {

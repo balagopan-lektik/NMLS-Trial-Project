@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,8 +17,22 @@ afterEach(() => {
   cleanup();
 });
 
-function renderLoginFlow() {
+function createTestQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+    },
+  });
+}
+
+function renderWithQuery(ui, queryClient = createTestQueryClient()) {
   return render(
+    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+  );
+}
+
+function renderLoginFlow() {
+  return renderWithQuery(
     <MemoryRouter initialEntries={["/login"]}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
@@ -78,7 +93,7 @@ describe("authentication screens", () => {
     const register = vi.spyOn(api, "register").mockResolvedValue({
       message: "Registration successful",
     });
-    const rendered = render(
+    const rendered = renderWithQuery(
       <MemoryRouter>
         <RegisterPage />
       </MemoryRouter>,
@@ -138,7 +153,7 @@ describe("role-aware entity directory", () => {
         role,
       });
       vi.spyOn(api, "listEntities").mockResolvedValue(entities);
-      const rendered = render(
+      const rendered = renderWithQuery(
         <MemoryRouter initialEntries={["/dashboard"]}>
           <DirectoryPage />
         </MemoryRouter>,
@@ -164,11 +179,12 @@ describe("role-aware entity directory", () => {
     }
   });
 
-  it("returns unauthenticated users to login", async () => {
-    vi.spyOn(api, "getCurrentUser").mockRejectedValue(
-      new ApiError(401, "Authentication required"),
-    );
-    render(
+  it("returns unauthenticated users to login without fetching entities", async () => {
+    const getCurrentUser = vi
+      .spyOn(api, "getCurrentUser")
+      .mockRejectedValue(new ApiError(401, "Authentication required"));
+    const listEntities = vi.spyOn(api, "listEntities");
+    renderWithQuery(
       <MemoryRouter initialEntries={["/dashboard"]}>
         <Routes>
           <Route path="/dashboard" element={<DirectoryPage />} />
@@ -179,6 +195,44 @@ describe("role-aware entity directory", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Login" })).toBeTruthy();
+    });
+    expect(getCurrentUser).toHaveBeenCalledTimes(1);
+    expect(listEntities).not.toHaveBeenCalled();
+  });
+
+  it("clears cached query data on logout", async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue({
+      id: 1,
+      username: "test-user",
+      role: "general",
+    });
+    vi.spyOn(api, "listEntities").mockResolvedValue({
+      individuals: [],
+      companies: [],
+    });
+    vi.spyOn(api, "logout").mockResolvedValue(undefined);
+
+    renderWithQuery(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <Routes>
+          <Route path="/dashboard" element={<DirectoryPage />} />
+          <Route path="/login" element={<LoginPage />} />
+        </Routes>
+      </MemoryRouter>,
+      queryClient,
+    );
+
+    await screen.findByText("You are logged in with general.");
+    expect(queryClient.getQueryData(["auth", "me"])).toBeTruthy();
+    expect(queryClient.getQueryData(["entities"])).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Log out" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Login" })).toBeTruthy();
+      expect(queryClient.getQueryData(["auth", "me"])).toBeUndefined();
+      expect(queryClient.getQueryData(["entities"])).toBeUndefined();
     });
   });
 
@@ -219,7 +273,7 @@ describe("role-aware entity directory", () => {
           ],
         },
       });
-      render(
+      renderWithQuery(
         <MemoryRouter initialEntries={["/individuals/7"]}>
           <IndividualProfilePage />
         </MemoryRouter>,
@@ -277,7 +331,7 @@ describe("role-aware entity directory", () => {
           employment_relationships: [{ company_legal_name: "Admin Company" }],
         },
       });
-      render(
+      renderWithQuery(
         <MemoryRouter initialEntries={["/individuals/8"]}>
           <IndividualProfilePage />
         </MemoryRouter>,
@@ -314,7 +368,7 @@ describe("role-aware entity directory", () => {
           names: [{ name: "Hidden prior name", name_type: "PRIOR_LEGAL" }],
         },
       });
-      const { unmount } = render(
+      const { unmount } = renderWithQuery(
         <MemoryRouter initialEntries={["/companies/9"]}>
           <CompanyProfilePage />
         </MemoryRouter>,
@@ -353,7 +407,7 @@ describe("role-aware entity directory", () => {
           license_status_history: [],
         },
       });
-      render(
+      renderWithQuery(
         <MemoryRouter initialEntries={["/companies/9"]}>
           <CompanyProfilePage />
         </MemoryRouter>,

@@ -1,3 +1,5 @@
+import axios from "axios";
+
 const DEFAULT_API_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL ?? "http://localhost:8000";
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -36,43 +38,47 @@ export class ApiError extends Error {
   }
 }
 
-async function readResponse(response) {
-  if (response.status === 204) {
+function getHeader(headers, name) {
+  if (!headers) {
     return undefined;
   }
-
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.includes("application/json")) {
-    throw new ApiError(response.status, "The API returned an invalid response.");
+  if (typeof headers.get === "function") {
+    return headers.get(name);
   }
+  const lowerName = name.toLowerCase();
+  return headers[name] ?? headers[lowerName];
+}
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new ApiError(response.status, data.detail ?? data);
+function getPath(url = "") {
+  if (/^https?:\/\//i.test(url)) {
+    return new URL(url).pathname;
   }
-  return data;
+  return url.startsWith("/") ? url : `/${url}`;
 }
 
 export function createApiClient({
   baseUrl = DEFAULT_API_BASE_URL,
-  fetchImpl = globalThis.fetch,
+  adapter,
 } = {}) {
   const apiBaseUrl = baseUrl.replace(/\/+$/, "");
   let csrfToken = null;
   let csrfRequest = null;
   let refreshRequest = null;
 
+  const client = axios.create({
+    baseURL: apiBaseUrl,
+    withCredentials: true,
+    headers: { Accept: "application/json" },
+    ...(adapter ? { adapter } : {}),
+  });
+
   async function bootstrapCsrfToken() {
     if (csrfToken) {
       return csrfToken;
     }
     if (!csrfRequest) {
-      csrfRequest = fetchImpl(`${apiBaseUrl}/api/auth/csrf`, {
-        method: "GET",
-        credentials: "include",
-        headers: { Accept: "application/json" },
-      })
-        .then(readResponse)
+      csrfRequest = client
+        .get("/api/auth/csrf")
         .then((data) => {
           if (typeof data?.csrf_token !== "string") {
             throw new ApiError(
@@ -90,59 +96,10 @@ export function createApiClient({
     return csrfRequest;
   }
 
-  async function request(path, options = {}, retryAfterRefresh = true) {
-    const method = (options.method ?? "GET").toUpperCase();
-    const headers = new Headers(options.headers);
-    headers.set("Accept", "application/json");
-
-    let body = options.body;
-    if (body !== undefined && typeof body !== "string") {
-      headers.set("Content-Type", "application/json");
-      body = JSON.stringify(body);
-    }
-
-    if (STATE_CHANGING_METHODS.has(method)) {
-      headers.set("X-CSRF-Token", await bootstrapCsrfToken());
-    }
-
-    const response = await fetchImpl(`${apiBaseUrl}${path}`, {
-      ...options,
-      method,
-      headers,
-      body,
-      credentials: "include",
-    });
-
-    if (
-      response.status === 401 &&
-      retryAfterRefresh &&
-      !AUTH_PATHS_WITHOUT_REFRESH.has(path)
-    ) {
-      await refreshSession();
-      return request(path, options, false);
-    }
-
-    const data = await readResponse(response);
-
-    if (path === "/api/auth/login") {
-      if (typeof data?.csrf_token !== "string") {
-        throw new ApiError(502, "The API did not provide a CSRF token.");
-      }
-      csrfToken = data.csrf_token;
-    } else if (path === "/api/auth/logout") {
-      csrfToken = null;
-    }
-
-    return data;
-  }
-
   function refreshSession() {
     if (!refreshRequest) {
-      refreshRequest = request(
-        "/api/auth/refresh",
-        { method: "POST" },
-        false,
-      )
+      refreshRequest = client
+        .post("/api/auth/refresh")
         .catch((error) => {
           csrfToken = null;
           throw error;
@@ -154,18 +111,102 @@ export function createApiClient({
     return refreshRequest;
   }
 
+  client.interceptors.request.use(async (config) => {
+    const method = (config.method ?? "GET").toUpperCase();
+    const path = getPath(config.url);
+    if (STATE_CHANGING_METHODS.has(method) && path !== "/api/auth/csrf") {
+      const token = await bootstrapCsrfToken();
+      config.headers.set("X-CSRF-Token", token);
+    }
+    return config;
+  });
+
+  client.interceptors.response.use(
+    (response) => {
+      if (response.status === 204) {
+        return undefined;
+      }
+
+      const contentType = getHeader(response.headers, "content-type") ?? "";
+      if (!contentType.includes("application/json")) {
+        throw new ApiError(
+          response.status,
+          "The API returned an invalid response.",
+        );
+      }
+
+      const data = response.data;
+      const path = getPath(response.config?.url);
+
+      if (path === "/api/auth/login") {
+        if (typeof data?.csrf_token !== "string") {
+          throw new ApiError(502, "The API did not provide a CSRF token.");
+        }
+        csrfToken = data.csrf_token;
+      } else if (path === "/api/auth/logout") {
+        csrfToken = null;
+      }
+
+      return data;
+    },
+    async (error) => {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+
+      const response = error?.response;
+      const config = error?.config;
+      const path = getPath(config?.url);
+
+      if (
+        response?.status === 401 &&
+        config &&
+        !config._retry &&
+        !AUTH_PATHS_WITHOUT_REFRESH.has(path)
+      ) {
+        config._retry = true;
+        await refreshSession();
+        return client.request(config);
+      }
+
+      if (!response) {
+        throw new ApiError(0, error?.message || "The request failed.");
+      }
+
+      const contentType = getHeader(response.headers, "content-type") ?? "";
+      if (!contentType.includes("application/json")) {
+        throw new ApiError(
+          response.status,
+          "The API returned an invalid response.",
+        );
+      }
+
+      const data = response.data;
+      throw new ApiError(response.status, data?.detail ?? data);
+    },
+  );
+
+  function request(path, options = {}) {
+    const { body, method = "GET", headers, ...rest } = options;
+    return client.request({
+      ...rest,
+      url: path,
+      method,
+      headers,
+      data: body,
+    });
+  }
+
   return {
     request,
-    login: (credentials) =>
-      request("/api/auth/login", { method: "POST", body: credentials }),
-    register: (credentials) =>
-      request("/api/auth/register", { method: "POST", body: credentials }),
+    login: (credentials) => client.post("/api/auth/login", credentials),
+    register: (credentials) => client.post("/api/auth/register", credentials),
     refresh: refreshSession,
-    logout: () => request("/api/auth/logout", { method: "POST" }),
-    getCurrentUser: () => request("/api/auth/me"),
-    listEntities: () => request("/api/entities"),
-    getIndividual: (id) => request(`/api/individuals/${id}`),
-    getCompany: (id) => request(`/api/companies/${id}`),
+    logout: () => client.post("/api/auth/logout"),
+    getCurrentUser: () => client.get("/api/auth/me"),
+    listEntities: () => client.get("/api/entities"),
+    getIndividual: (id) => client.get(`/api/individuals/${id}`),
+    getCompany: (id) => client.get(`/api/companies/${id}`),
   };
 }
 
