@@ -2,10 +2,14 @@
 """Django's command-line utility for administrative tasks."""
 import os
 import sys
-
+from dotenv import load_dotenv
 
 def main():
     """Run administrative tasks."""
+
+    env_file = os.getenv("ENV_FILE", ".env")
+    load_dotenv(env_file)
+
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'lektik_django.settings')
     try:
         from django.core.management import execute_from_command_line
