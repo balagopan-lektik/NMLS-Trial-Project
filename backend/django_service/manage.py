@@ -8,7 +8,7 @@ def main():
     """Run administrative tasks."""
 
     env_file = os.getenv("ENV_FILE", ".env")
-    load_dotenv(env_file)
+    load_dotenv(env_file, override=True)
 
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'lektik_django.settings')
     try:
