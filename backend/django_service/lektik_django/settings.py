@@ -138,7 +138,19 @@ elif configured_cookie_secure.strip().lower() in {"true", "false"}:
     JWT_COOKIE_SECURE = configured_cookie_secure.strip().lower() == "true"
 else:
     raise RuntimeError("JWT_COOKIE_SECURE must be true or false")
-JWT_COOKIE_SAMESITE = "Lax"
+# JWT_COOKIE_SAMESITE = "Lax"
+
+
+JWT_COOKIE_SAMESITE = os.environ.get(
+    "JWT_COOKIE_SAMESITE",
+    "None" if JWT_COOKIE_SECURE else "Lax",
+).strip()
+if JWT_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
+    raise RuntimeError("JWT_COOKIE_SAMESITE must be Lax, Strict, or None")
+
+if JWT_COOKIE_SAMESITE == "None" and not JWT_COOKIE_SECURE:
+    raise RuntimeError("JWT_COOKIE_SAMESITE=None requires JWT_COOKIE_SECURE=True")
+
 CSRF_COOKIE_NAME = "lektik_csrf"
 CSRF_COOKIE_SECURE = JWT_COOKIE_SECURE
 CSRF_COOKIE_SAMESITE = JWT_COOKIE_SAMESITE
