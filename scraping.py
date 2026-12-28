@@ -1,19 +1,16 @@
 import time
 import random
+from functools import lru_cache
 from io import BytesIO
+from typing import Callable
+
 from PIL import Image, ImageEnhance, ImageOps
-import numpy as np
-import easyocr
 from bs4 import BeautifulSoup
 from patchright.sync_api import sync_playwright
 
 TARGET_IDS = ["2738527"]  # Add more IDs here for your learning run
 BASE_URL = "https://www.nmlsconsumeraccess.org/EntityDetails.aspx/INDIVIDUAL"
-
-# Initialize EasyOCR Reader once (loads English model weights)
-print("Initializing EasyOCR reader...")
-READER = easyocr.Reader(['en'], gpu=False)
-print("EasyOCR reader initialized.")
+OCR_ENGINE = "ddddocr"  # Set to "easyocr" to use the previous recognizer.
 
 
 def preprocess_captcha_image(img_bytes: bytes) -> Image.Image:
@@ -36,55 +33,73 @@ def preprocess_captcha_image(img_bytes: bytes) -> Image.Image:
     return enhanced
 
 
-def solve_captcha(page) -> bool:
-    """
-    Automates CAPTCHA resolution using EasyOCR deep learning inference with
-    token-level configuration (`paragraph=False`), filling the input, submitting the form,
-    and verifying challenge clearance.
-    """
-    captcha_img = page.locator("img[id*='captcha' i], img[alt*='captcha' i]")
-    if captcha_img.count() > 0 and captcha_img.first.is_visible():
-        try:
-            img_bytes = captcha_img.first.screenshot()
-            processed_img = preprocess_captcha_image(img_bytes)
-            processed_img.save("processed_captcha.png")
+@lru_cache(maxsize=2)
+def get_captcha_recognizer(engine: str) -> Callable[[bytes], str]:
+    if engine == "ddddocr":
+        import ddddocr
 
-            # Convert PIL Image to numpy array for EasyOCR
-            img_np = np.array(processed_img)
-            
-            # EasyOCR inference configured for character/token-level recognition
-            results = READER.readtext(
-                img_np,
+        model = ddddocr.DdddOcr(show_ad=False)
+        return model.classification
+    if engine == "easyocr":
+        import easyocr
+        import numpy as np
+
+        reader = easyocr.Reader(['en'], gpu=False)
+
+        def recognize(image_bytes: bytes) -> str:
+            processed_img = preprocess_captcha_image(image_bytes)
+            processed_img.save("processed_captcha.png")
+            results = reader.readtext(
+                np.array(processed_img),
                 detail=0,
                 allowlist='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
                 paragraph=False,
                 contrast_ths=0.1,
                 adjust_contrast=0.5
             )
-            ocr_text = "".join(results).strip()
-            print(f"EasyOCR (Inverted Preprocessing) extracted CAPTCHA text: '{ocr_text}'")
+            return "".join(results).strip()
+
+        return recognize
+    raise ValueError(f"Unsupported OCR engine: {engine!r}")
+
+
+def solve_captcha(page) -> bool:
+    """Recognize and submit a visible image CAPTCHA."""
+    captcha_img = page.locator("img[id*='captcha' i], img[alt*='captcha' i]")
+    if captcha_img.count() > 0 and captcha_img.first.is_visible():
+        try:
+            recognize = get_captcha_recognizer(OCR_ENGINE)
+            img_bytes = captcha_img.first.screenshot()
+            ocr_text = recognize(img_bytes).strip()
+            print(f"{OCR_ENGINE} extracted CAPTCHA text: '{ocr_text}'")
 
             if not ocr_text:
-                print("EasyOCR returned empty string. Cannot submit empty CAPTCHA.")
+                print(f"{OCR_ENGINE} returned empty text. Cannot submit CAPTCHA.")
                 return False
 
-            captcha_input = page.locator("input[id*='captcha' i]")
-            if captcha_input.count() > 0 and captcha_input.first.is_visible():
-                captcha_input.first.fill(ocr_text)
-
-            submit_btn = page.locator("input[type='submit'], button[type='submit']")
-            if submit_btn.count() > 0 and submit_btn.first.is_visible():
-                submit_btn.first.click()
-                page.wait_for_load_state("networkidle")
+            captcha_input = page.locator("input[id*='ctl00_MainContent_txtTuringText' i]")
+            submit_btn = page.locator("input[id*='ctl00_MainContent_btnContinue' i]")
+            if not captcha_input.count() or not captcha_input.first.is_visible():
+                print("CAPTCHA input is missing or not visible.")
+                return False
+            if not submit_btn.count() or not submit_btn.first.is_visible():
+                print("CAPTCHA submit button is missing or not visible.")
+                return False
+            captcha_input.first.fill(ocr_text)
+            terms_checkbox = page.locator("[id='ctl00_MainContent_cbxAgreeToTerms']")
+            if terms_checkbox.count() > 0:
+                terms_checkbox.first.check()
+            submit_btn.first.click()
+            page.wait_for_load_state("networkidle")
 
             if captcha_img.count() == 0 or not captcha_img.first.is_visible():
-                print("CAPTCHA successfully bypassed via EasyOCR.")
+                print("CAPTCHA element is no longer visible after submission.")
                 return True
             else:
                 print("CAPTCHA element still visible after submission.")
                 return False
         except Exception as e:
-            print(f"Error during automated EasyOCR CAPTCHA resolution: {e}")
+            print(f"Error during {OCR_ENGINE} CAPTCHA resolution: {e}")
             return False
 
     if len(page.frames) > 1:
@@ -170,6 +185,7 @@ def process_entity(page, nmls_id: str) -> dict:
 
 
 def main():
+    get_captcha_recognizer(OCR_ENGINE)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=False)
         page = browser.new_page()

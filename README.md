@@ -2,6 +2,25 @@
 
 The web application uses a React frontend built with Vite and a Django Ninja backend. The standalone NMLS scraper remains a separate utility.
 
+## Standalone scraper
+
+Install the scraper dependencies and browser:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-scraper.txt
+.\.venv\Scripts\python.exe -m patchright install chromium
+.\.venv\Scripts\python.exe scraping.py
+```
+
+In `scraping.py`, set the `OCR_ENGINE` variable to `ddddocr` (the default) or
+`easyocr` to select the recognizer. Only the selected model is initialized;
+EasyOCR may download model weights on its first run. A failed recognition or a
+visible challenge after submission stops processing that entity. A challenge
+disappearing alone does not guarantee that the intended entity page loaded.
+When the CAPTCHA page displays its terms agreement checkbox, the scraper checks
+it automatically before submission. Review and agree to the site's terms
+before running the scraper.
+
 ## Requirements
 
 - Python 3.10 or newer
