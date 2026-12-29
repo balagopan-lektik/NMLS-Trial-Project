@@ -139,8 +139,39 @@ class IndividualLicenseOut(OmitNullSchema):
     license_type: Optional[str] = None
     license_status: Optional[str] = None
     license_number: Optional[str] = None
+    issue_date: Optional[date] = None
     original_issue_date: Optional[date] = None
     expiration_date: Optional[date] = None
+    authorized_to_conduct_business: Optional[bool] = None
+    status_date: Optional[date] = None
+    renewed_through: Optional[str] = None
+    regulator_url: Optional[str] = None
+    complaint_url: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class IndividualLicenseStatusOut(OmitNullSchema):
+    id: Optional[int] = None
+    individual_license_id: Optional[int] = None
+    agency: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    end_status_label: Optional[str] = None
+    authorized_to_conduct_business: Optional[bool] = None
+    temporary_authority_begin_date: Optional[date] = None
+    regulator_name: Optional[str] = None
+    license_type: Optional[str] = None
+    license_number: Optional[str] = None
+
+
+class IndividualOfficeLocationOut(OmitNullSchema):
+    id: Optional[int] = None
+    individual_id: Optional[int] = None
+    company_name: Optional[str] = None
+    company_nmls_id: Optional[str] = None
+    street_address: Optional[str] = None
+    city_state_zip: Optional[str] = None
+    phone: Optional[str] = None
     created_at: Optional[datetime] = None
 
 
@@ -162,6 +193,8 @@ class EmploymentRelationshipOut(OmitNullSchema):
 class IndividualRelatedRecordsOut(OmitNullSchema):
     names: Optional[List[IndividualNameOut]] = None
     licenses: Optional[List[IndividualLicenseOut]] = None
+    license_status_history: Optional[List[IndividualLicenseStatusOut]] = None
+    office_locations: Optional[List[IndividualOfficeLocationOut]] = None
     employment_relationships: Optional[List[EmploymentRelationshipOut]] = None
 
 

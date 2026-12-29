@@ -28,7 +28,7 @@ Apply Django-owned migrations and start the API:
 
 The API health check is available at `http://localhost:8000/health`, and the Django Ninja OpenAPI schema is served at `http://localhost:8000/api/schema`. Django migrations create Django account and authentication tables; they do not create or alter the existing NMLS tables.
 
-Ensure `migrations/003_nmls_scraping_schema.sql` and `migrations/004_company_nmls_details.sql` have been applied to the PostgreSQL database configured by `DATABASE_URL`. These SQL scripts are separate from `manage.py migrate`; the 004 script can be rerun, adds missing company-detail columns, and removes obsolete page-title columns and their stored values.
+Ensure `migrations/003_nmls_scraping_schema.sql`, `migrations/004_company_nmls_details.sql`, and `migrations/005_expand_nmls_schema.sql` have been applied to the PostgreSQL database configured by `DATABASE_URL` (in that order). These SQL scripts are separate from `manage.py migrate` and must be applied directly to PostgreSQL (for example via `psql` or pgAdmin); the `004` script can be rerun, adds missing company-detail columns, and removes obsolete page-title columns and their stored values, and the `005` script can be rerun to widen NMLS `VARCHAR(N)` columns to `TEXT`, ensure `individual_licenses.regulator_name` is nullable, add supplemental individual license columns, and create `individual_license_status_history` and `individual_office_locations`.
 
 Start the frontend in a second PowerShell window:
 

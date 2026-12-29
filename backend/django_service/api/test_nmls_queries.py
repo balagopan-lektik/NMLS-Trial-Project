@@ -15,7 +15,9 @@ from api.models import (
     EmploymentRelationship,
     Individual,
     IndividualLicense,
+    IndividualLicenseStatusHistory,
     IndividualName,
+    IndividualOfficeLocation,
     IndividualRegulatoryAction,
     Regulator,
     ResidentAgent,
@@ -38,6 +40,7 @@ class NmlsQueriesOrmTests(TestCase):
             for filename in (
                 "003_nmls_scraping_schema.sql",
                 "004_company_nmls_details.sql",
+                "005_expand_nmls_schema.sql",
             ):
                 sql = (REPO_ROOT / "migrations" / filename).read_text(
                     encoding="utf-8"
@@ -92,12 +95,53 @@ class NmlsQueriesOrmTests(TestCase):
             original_issue_date=date(2020, 1, 1),
             created_at=now,
         )
-        IndividualLicense.objects.create(
+        ind_lic_active = IndividualLicense.objects.create(
             individual=self.ind_named,
             regulator_name="State Dept",
+            license_type="Mortgage Loan Originator",
             license_status="Approved",
             license_number="IND-ACT",
+            issue_date=date(2019, 2, 1),
             original_issue_date=date(2019, 1, 1),
+            authorized_to_conduct_business=True,
+            status_date=date(2024, 1, 15),
+            renewed_through="2026",
+            regulator_url="https://regulator.example/ind",
+            complaint_url="https://regulator.example/complaint",
+            created_at=now,
+        )
+        IndividualLicenseStatusHistory.objects.create(
+            individual_license=ind_lic_active,
+            agency="State Dept",
+            start_date=None,
+            end_status_label="Pending",
+            authorized_to_conduct_business=False,
+        )
+        IndividualLicenseStatusHistory.objects.create(
+            individual_license=ind_lic_active,
+            agency="State Dept",
+            start_date=date(2022, 1, 1),
+            end_date=date(2023, 12, 31),
+            end_status_label="Approved",
+            authorized_to_conduct_business=True,
+            temporary_authority_begin_date=date(2021, 12, 1),
+        )
+        IndividualOfficeLocation.objects.create(
+            individual=self.ind_named,
+            company_name="Beta Corp",
+            company_nmls_id="C-200",
+            street_address="2 Oak Ave",
+            city_state_zip="Austin, TX 78701",
+            phone=None,
+            created_at=now,
+        )
+        IndividualOfficeLocation.objects.create(
+            individual=self.ind_named,
+            company_name="Acme Lending LLC",
+            company_nmls_id="C-100",
+            street_address="1 Main St",
+            city_state_zip="Boston, MA 02101",
+            phone="555-0201",
             created_at=now,
         )
         IndividualRegulatoryAction.objects.create(
@@ -181,6 +225,42 @@ class NmlsQueriesOrmTests(TestCase):
             [lic["license_number"] for lic in admin["related"]["licenses"]],
             ["IND-ACT", "IND-OLD"],
         )
+        active_lic = admin["related"]["licenses"][0]
+        self.assertEqual(active_lic["issue_date"], date(2019, 2, 1))
+        self.assertTrue(active_lic["authorized_to_conduct_business"])
+        self.assertEqual(active_lic["status_date"], date(2024, 1, 15))
+        self.assertEqual(active_lic["renewed_through"], "2026")
+        self.assertEqual(
+            active_lic["regulator_url"], "https://regulator.example/ind"
+        )
+        self.assertEqual(
+            active_lic["complaint_url"], "https://regulator.example/complaint"
+        )
+        history = admin["related"]["license_status_history"]
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["start_date"], date(2022, 1, 1))
+        self.assertEqual(history[0]["end_date"], date(2023, 12, 31))
+        self.assertEqual(history[0]["end_status_label"], "Approved")
+        self.assertTrue(history[0]["authorized_to_conduct_business"])
+        self.assertEqual(
+            history[0]["temporary_authority_begin_date"], date(2021, 12, 1)
+        )
+        self.assertEqual(history[0]["regulator_name"], "State Dept")
+        self.assertEqual(
+            history[0]["license_type"], "Mortgage Loan Originator"
+        )
+        self.assertEqual(history[0]["license_number"], "IND-ACT")
+        self.assertIsNone(history[1]["start_date"])
+        offices = admin["related"]["office_locations"]
+        self.assertEqual(
+            [office["company_name"] for office in offices],
+            ["Acme Lending LLC", "Beta Corp"],
+        )
+        self.assertEqual(offices[0]["company_nmls_id"], "C-100")
+        self.assertEqual(offices[0]["street_address"], "1 Main St")
+        self.assertEqual(offices[0]["city_state_zip"], "Boston, MA 02101")
+        self.assertEqual(offices[0]["phone"], "555-0201")
+        self.assertIsNone(offices[1]["phone"])
         self.assertEqual(
             admin["related"]["employment_relationships"][0]["company_nmls_id"],
             "C-100",

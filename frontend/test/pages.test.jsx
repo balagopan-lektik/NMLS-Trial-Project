@@ -261,6 +261,31 @@ describe("role-aware entity directory", () => {
             id: index + 1,
             regulator_name: "Test regulator",
             license_number: `LICENSE-${index + 1}`,
+            ...(index === 5
+              ? {
+                  issue_date: "2024-01-15",
+                  authorized_to_conduct_business: true,
+                  status_date: "2024-02-01",
+                  renewed_through: "2026",
+                  regulator_url: "https://regulator.example/ind",
+                  complaint_url: "https://regulator.example/complaint",
+                }
+              : {}),
+          })),
+          office_locations: Array.from({ length: 4 }, (_, index) => ({
+            id: index + 1,
+            company_name: `OFFICE-${index + 1}`,
+            company_nmls_id: `CO-OFF-${index + 1}`,
+            street_address: `${index + 1} Main St`,
+            city_state_zip: "Boston, MA 02101",
+            phone: `555-100${index + 1}`,
+          })),
+          license_status_history: Array.from({ length: 4 }, (_, index) => ({
+            id: index + 1,
+            agency: `HISTORY-AGENCY-${index + 1}`,
+            end_status_label: "Approved",
+            start_date: `202${index}-01-01`,
+            license_number: `HIST-LIC-${index + 1}`,
           })),
           employment_relationships: [
             {
@@ -303,6 +328,40 @@ describe("role-aware entity directory", () => {
       });
       await user.click(licenseDetailButtons[licenseDetailButtons.length - 1]);
       expect(screen.getByText("LICENSE-6")).toBeTruthy();
+      expect(screen.getByText("2024-01-15")).toBeTruthy();
+      expect(screen.getByText("2026")).toBeTruthy();
+      expect(screen.getByText("https://regulator.example/ind")).toBeTruthy();
+      expect(
+        screen.getByText("https://regulator.example/complaint"),
+      ).toBeTruthy();
+
+      const officeHeading = screen.getByRole("heading", {
+        name: "Office Locations",
+      });
+      const officeSection = officeHeading.closest("section");
+      expect(within(officeSection).getByText("OFFICE-1")).toBeTruthy();
+      expect(within(officeSection).getByText("OFFICE-3")).toBeTruthy();
+      expect(within(officeSection).queryByText("OFFICE-4")).toBeNull();
+      await user.click(
+        within(officeSection).getByRole("button", {
+          name: "View all (1 more)",
+        }),
+      );
+      expect(within(officeSection).getByText("OFFICE-4")).toBeTruthy();
+
+      const historyHeading = screen.getByRole("heading", {
+        name: "License Status History",
+      });
+      const historySection = historyHeading.closest("section");
+      expect(within(historySection).getByText("HISTORY-AGENCY-1")).toBeTruthy();
+      expect(within(historySection).getByText("HISTORY-AGENCY-3")).toBeTruthy();
+      expect(within(historySection).queryByText("HISTORY-AGENCY-4")).toBeNull();
+      await user.click(
+        within(historySection).getByRole("button", {
+          name: "View all (1 more)",
+        }),
+      );
+      expect(within(historySection).getByText("HISTORY-AGENCY-4")).toBeTruthy();
 
       const employmentDisclosure = screen.getByRole("button", {
         name: "Employment History",
@@ -331,6 +390,8 @@ describe("role-aware entity directory", () => {
         regulatory_actions: [],
         related: {
           licenses: [{ license_number: "ADMIN-LICENSE" }],
+          office_locations: [{ company_name: "ADMIN-OFFICE" }],
+          license_status_history: [{ agency: "ADMIN-HISTORY" }],
           employment_relationships: [{ company_legal_name: "Admin Company" }],
         },
       });
@@ -346,6 +407,8 @@ describe("role-aware entity directory", () => {
       expect(screen.queryByText("Name:")).toBeNull();
       expect(screen.queryByText("Must not be shown")).toBeNull();
       expect(screen.queryByText("State Licenses and Registrations")).toBeNull();
+      expect(screen.queryByText("Office Locations")).toBeNull();
+      expect(screen.queryByText("License Status History")).toBeNull();
       expect(screen.queryByText("Employment History")).toBeNull();
     });
 

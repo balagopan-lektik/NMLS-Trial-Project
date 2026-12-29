@@ -4,3 +4,5 @@ easyocr
 numpy
 patchright
 Pillow
+psycopg[binary]
+python-dotenv

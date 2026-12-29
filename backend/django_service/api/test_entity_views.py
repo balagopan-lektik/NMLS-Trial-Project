@@ -135,7 +135,28 @@ class EntityProfileViewTests(TestCase):
             "regulatory_actions": [],
             "related": {
                 "names": [{"id": 1, "name": "Alias", "name_type": "OTHER"}],
-                "licenses": [],
+                "licenses": [
+                    {
+                        "id": 4,
+                        "license_number": "IND-4",
+                        "regulator_url": "https://regulator.example/ind",
+                    }
+                ],
+                "license_status_history": [
+                    {
+                        "id": 6,
+                        "individual_license_id": 4,
+                        "agency": "State regulator",
+                        "end_status_label": "Approved",
+                    }
+                ],
+                "office_locations": [
+                    {
+                        "id": 8,
+                        "company_name": "Example LLC",
+                        "company_nmls_id": "C-9",
+                    }
+                ],
                 "employment_relationships": [],
             },
         }
@@ -189,6 +210,36 @@ class EntityProfileViewTests(TestCase):
                         "license_status": "Active",
                         "license_number": "IND-4",
                         "issue_date": date(2024, 1, 1),
+                        "authorized_to_conduct_business": True,
+                        "status_date": date(2024, 2, 1),
+                        "renewed_through": "2026",
+                        "regulator_url": "https://regulator.example/ind",
+                        "complaint_url": None,
+                    }
+                ],
+                "license_status_history": [
+                    {
+                        "id": 6,
+                        "individual_license_id": 4,
+                        "agency": "State regulator",
+                        "start_date": date(2023, 1, 1),
+                        "end_date": None,
+                        "end_status_label": "Approved",
+                        "authorized_to_conduct_business": True,
+                        "temporary_authority_begin_date": date(2022, 12, 1),
+                        "regulator_name": "State regulator",
+                        "license_type": "Mortgage",
+                        "license_number": "IND-4",
+                    }
+                ],
+                "office_locations": [
+                    {
+                        "id": 8,
+                        "company_name": "Example LLC",
+                        "company_nmls_id": "C-9",
+                        "street_address": "1 Main Street",
+                        "city_state_zip": "Boston, MA 02101",
+                        "phone": None,
                     }
                 ],
                 "employment_relationships": [
@@ -217,10 +268,32 @@ class EntityProfileViewTests(TestCase):
             payload["related"]["licenses"][0]["license_number"],
             "IND-4",
         )
-        self.assertNotIn(
-            "issue_date",
-            payload["related"]["licenses"][0],
+        license_payload = payload["related"]["licenses"][0]
+        self.assertEqual(license_payload["issue_date"], "2024-01-01")
+        self.assertTrue(license_payload["authorized_to_conduct_business"])
+        self.assertEqual(license_payload["status_date"], "2024-02-01")
+        self.assertEqual(license_payload["renewed_through"], "2026")
+        self.assertEqual(
+            license_payload["regulator_url"], "https://regulator.example/ind"
         )
+        self.assertNotIn("complaint_url", license_payload)
+        history_payload = payload["related"]["license_status_history"][0]
+        self.assertEqual(history_payload["start_date"], "2023-01-01")
+        self.assertNotIn("end_date", history_payload)
+        self.assertEqual(history_payload["end_status_label"], "Approved")
+        self.assertTrue(history_payload["authorized_to_conduct_business"])
+        self.assertEqual(
+            history_payload["temporary_authority_begin_date"], "2022-12-01"
+        )
+        self.assertEqual(history_payload["regulator_name"], "State regulator")
+        self.assertEqual(history_payload["license_type"], "Mortgage")
+        self.assertEqual(history_payload["license_number"], "IND-4")
+        office_payload = payload["related"]["office_locations"][0]
+        self.assertEqual(office_payload["company_name"], "Example LLC")
+        self.assertEqual(office_payload["company_nmls_id"], "C-9")
+        self.assertEqual(office_payload["street_address"], "1 Main Street")
+        self.assertEqual(office_payload["city_state_zip"], "Boston, MA 02101")
+        self.assertNotIn("phone", office_payload)
         self.assertEqual(
             payload["related"]["employment_relationships"][0][
                 "company_nmls_id"

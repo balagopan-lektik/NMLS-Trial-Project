@@ -31,6 +31,48 @@ writing to any database. Top-level keys are `entity_type`, `nmls_id`,
 `employment_relationships`, `office_locations`, `regulatory_actions`, and
 `warnings`.
 
+For `COMPANY` pages, `parse_entity_html()` likewise returns an in-memory
+dictionary aligned with the Django/PostgreSQL company models without writing to
+any database. Top-level keys are `entity_type`, `nmls_id`, `company`, `names`,
+`licenses`, `regulatory_actions`, and `warnings` (each license includes nested
+`regulator`, `resident_agent`, `trade_names`, and `status_history`).
+
+### Persisting scraped entities
+
+`persist_entity.py` persists parsed `INDIVIDUAL` and `COMPANY` records directly
+to PostgreSQL using `psycopg` v3 (no Django bootstrap and no schema changes).
+`requirements-scraper.txt` includes `psycopg[binary]` and `python-dotenv` for
+standalone scraper installs.
+
+- Set `DATABASE_URL` in your environment or `.env` file before running
+  `scraping.py`. URL-encode special characters in credentials; error messages
+  redact `DATABASE_URL` and password values.
+- Back up existing PostgreSQL data before running `scraping.py` against the live
+  application database (for example, `pg_dump "$DATABASE_URL" > backup.dump`).
+- Before writing, `persist_entity.py` checks `information_schema.columns` to
+  confirm the tables and columns from `migrations/003_nmls_scraping_schema.sql`,
+  `migrations/004_company_nmls_details.sql`, and
+  `migrations/005_expand_nmls_schema.sql` exist and raises
+  `SchemaCompatibilityError` if anything is missing. Apply `005` directly to
+  PostgreSQL (for example via `psql` or pgAdmin) after `003` and `004`; Django
+  `manage.py migrate` does not run it.
+- Each entity commits or rolls back inside a single transaction. Upserts are
+  non-destructive (`COALESCE` preserves existing non-null values when a later
+  scrape omits them).
+- Parser-only fields without matching schema columns (`display_name` and
+  `has_regulatory_actions` on `individuals`) are ignored safely. Individual
+  regulatory actions with missing or blank `action_source` are stored with
+  `action_source = "None"`. Invalid/incomplete child rows and ambiguous
+  individual child matches are skipped and reported in the save summary
+  warnings instead of failing the entire entity.
+- For `employment_relationships`, a minimal `companies` stub row is created
+  (`ON CONFLICT (nmls_id) DO NOTHING`) only when both `company_nmls_id` and
+  `company_legal_name` are present; existing company rows are never overwritten.
+- Run `test_persist_entity.py` for unit tests, or set `TEST_DATABASE_URL` to a
+  disposable PostgreSQL database containing migrations `003`, `004`, and `005`
+  to enable the real `ON CONFLICT` integration tests. Never point
+  `TEST_DATABASE_URL` at the live application database.
+
 ## Requirements
 
 - Python 3.10 or newer

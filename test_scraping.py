@@ -275,11 +275,6 @@ class IndividualEntityParsingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             scraping.parse_entity_html(_summary_html(nmls_id="999"), "123")
 
-    def test_company_page_keeps_minimal_stub(self):
-        html = _summary_html(nmls_id="555", full_name="Acme Lending", entity_class="company")
-        record = scraping.parse_entity_html(html, "555")
-        self.assertEqual(record, {"entity_type": "COMPANY", "nmls_id": "555", "warnings": []})
-
     def test_summary_fields_normalization_and_tooltip_stripping(self):
         html = _summary_html(
             other_names="J. Doe; Janie Doe",
@@ -668,6 +663,489 @@ class IndividualEntityParsingTests(unittest.TestCase):
         self.assertFalse(none_actions["individual"]["has_regulatory_actions"])
         self.assertEqual(none_actions["regulatory_actions"], [])
         self.assertNotIn("Regulatory action details are not extracted", none_actions["warnings"])
+
+
+def _company_summary_html(
+    nmls_id="3030",
+    legal_name="Acme Lending, LLC",
+    trade_names="Acme Home Loans; Acme Mortgage",
+    prior_other_trade_names="None",
+    prior_legal_names="None",
+    phone="(555) 123-4567",
+    fax="Not Provided",
+    website='<a href="https://acmelending.example">acmelending.example</a>',
+    street_address="100 Main St, Austin, TX 78701",
+    mailing_address="PO Box 1, Austin, TX 78701",
+    toll_free="(800) 555-0199",
+    email='<a href="mailto:info@acmelending.example">info@acmelending.example</a>',
+    sponsored_mlos="1,234",
+    fiscal_year_end="12/31",
+    formed_in="Delaware, United States",
+    date_formed="05/01/2010",
+    stock_symbol="Not Provided",
+    business_structure="Limited Liability Company",
+    regulatory_actions="None",
+    extra_rows="",
+):
+    return f"""
+    <div class="summary">
+      <p class="company">{legal_name}<span id="tt1"></span></p>
+      <table>
+        <tr><td class="label">NMLS ID:</td><td>{nmls_id}</td></tr>
+        <tr><td class="label">Other Trade Names:</td><td>{trade_names}</td></tr>
+        <tr><td class="label">Prior Other Trade Names:</td><td>{prior_other_trade_names}</td></tr>
+        <tr><td class="label">Prior Legal Names:</td><td>{prior_legal_names}</td></tr>
+        <tr><td class="label">Phone:</td><td>{phone}</td></tr>
+        <tr><td class="label">Fax:</td><td>{fax}</td></tr>
+        <tr><td class="label">Website:</td><td>{website}</td></tr>
+        <tr><td class="label">Street Address:</td><td>{street_address}</td></tr>
+        <tr><td class="label">Mailing Address:</td><td>{mailing_address}</td></tr>
+        <tr><td class="label">Toll-Free Number:</td><td>{toll_free}</td></tr>
+        <tr><td class="label">Email:</td><td>{email}</td></tr>
+        <tr><td class="label">Sponsored MLOs:</td><td>{sponsored_mlos}</td></tr>
+        <tr><td class="label">Fiscal Year End:</td><td>{fiscal_year_end}</td></tr>
+        <tr><td class="label">Formed in:</td><td>{formed_in}</td></tr>
+        <tr><td class="label">Date Formed:</td><td>{date_formed}</td></tr>
+        <tr><td class="label">Stock Symbol:</td><td>{stock_symbol}</td></tr>
+        <tr><td class="label">Business Structure:</td><td>{business_structure}</td></tr>
+        <tr><td class="label">Regulatory Actions:</td><td>{regulatory_actions}</td></tr>
+        {extra_rows}
+      </table>
+    </div>
+    """
+
+
+class CompanyNormalizationHelpersTests(unittest.TestCase):
+    def test_int_parses_valid_and_comma_formatted_and_warns_on_invalid(self):
+        warnings = []
+        self.assertEqual(scraping._int("42", "Count", warnings), 42)
+        self.assertEqual(scraping._int("1,234", "Count", warnings), 1234)
+        self.assertIsNone(scraping._int(None, "Count", warnings))
+        self.assertIsNone(scraping._int("  ", "Count", warnings))
+        self.assertEqual(warnings, [])
+
+        self.assertIsNone(scraping._int("N/A", "Sponsored MLOs", warnings))
+        self.assertEqual(warnings, ["Unrecognized integer for Sponsored MLOs: N/A"])
+
+    def test_absolute_url_resolves_relative_and_filters_fragments(self):
+        self.assertEqual(
+            scraping._absolute_url("/EntityDetails.aspx/Branches/3030"),
+            "https://www.nmlsconsumeraccess.org/EntityDetails.aspx/Branches/3030",
+        )
+        self.assertEqual(
+            scraping._absolute_url("https://example.org/order.pdf"),
+            "https://example.org/order.pdf",
+        )
+        self.assertIsNone(scraping._absolute_url("#details"))
+        self.assertIsNone(scraping._absolute_url("javascript:void(0)"))
+        self.assertIsNone(scraping._absolute_url(""))
+        self.assertIsNone(scraping._absolute_url(None))
+
+    def test_split_company_name_list_preserves_corporate_suffixes(self):
+        self.assertEqual(
+            scraping._split_company_name_list("Acme, LLC, Beta Lending, Inc."),
+            ["Acme, LLC", "Beta Lending, Inc."],
+        )
+        self.assertEqual(
+            scraping._split_company_name_list("Alpha; Beta\nGamma;"),
+            ["Alpha", "Beta", "Gamma"],
+        )
+        self.assertEqual(scraping._split_company_name_list("Solo Lending"), ["Solo Lending"])
+        self.assertEqual(scraping._split_company_name_list(None), [])
+
+    def test_company_names_uses_allowed_types_and_deduplicates(self):
+        names = scraping._company_names(
+            "Acme Home Loans; Acme Mortgage; Acme Home Loans",
+            "Old Trade, LLC, Older Trade, Inc.",
+            "Original Lending Corp.\nOriginal Lending Corp.",
+        )
+        self.assertEqual(
+            names,
+            [
+                {"name": "Acme Home Loans", "name_type": "OTHER_TRADE"},
+                {"name": "Acme Mortgage", "name_type": "OTHER_TRADE"},
+                {"name": "Old Trade, LLC", "name_type": "PRIOR_OTHER_TRADE"},
+                {"name": "Older Trade, Inc.", "name_type": "PRIOR_OTHER_TRADE"},
+                {"name": "Original Lending Corp.", "name_type": "PRIOR_LEGAL"},
+            ],
+        )
+        self.assertTrue(all(item["name_type"] != "LEGAL" for item in names))
+        self.assertEqual(scraping._company_names(None, None, None), [])
+
+
+class CompanyEntityParsingTests(unittest.TestCase):
+    def test_validation_rejects_mismatched_company_id(self):
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            scraping.parse_entity_html(_company_summary_html(nmls_id="999"), "3030")
+
+    def test_company_summary_fields_placeholders_long_trade_name_and_no_page_title(self):
+        long_trade = "; ".join(f"Acme Trade Name Variant {i}" for i in range(1, 15))
+        self.assertGreater(len(long_trade), 255)
+        html = _company_summary_html(
+            trade_names=long_trade,
+            prior_other_trade_names="Old Acme",
+            prior_legal_names="Acme Former Corp.",
+        )
+        record = scraping.parse_entity_html(html, "3030")
+        self.assertEqual(
+            set(record.keys()),
+            {"entity_type", "nmls_id", "company", "names", "licenses", "regulatory_actions", "warnings"},
+        )
+        self.assertEqual(record["entity_type"], "COMPANY")
+        self.assertEqual(record["nmls_id"], "3030")
+        company = record["company"]
+        self.assertNotIn("page_title", company)
+        self.assertEqual(company["nmls_id"], "3030")
+        self.assertEqual(company["legal_name"], "Acme Lending, LLC")
+        self.assertEqual(company["trade_name"], long_trade)
+        self.assertEqual(company["phone"], "(555) 123-4567")
+        self.assertIsNone(company["fax"])
+        self.assertEqual(company["website"], "https://acmelending.example")
+        self.assertEqual(company["street_address"], "100 Main St, Austin, TX 78701")
+        self.assertEqual(company["mailing_address"], "PO Box 1, Austin, TX 78701")
+        self.assertEqual(company["toll_free_number"], "(800) 555-0199")
+        self.assertEqual(company["email"], "info@acmelending.example")
+        self.assertEqual(company["sponsored_mlos"], 1234)
+        self.assertEqual(company["fiscal_year_end"], "12/31")
+        self.assertEqual(company["formed_in"], "Delaware, United States")
+        self.assertEqual(company["date_formed"], "2010-05-01")
+        self.assertIsNone(company["stock_symbol"])
+        self.assertEqual(company["business_structure"], "Limited Liability Company")
+        self.assertFalse(company["has_regulatory_actions"])
+        self.assertIsNone(company["active_branch_count"])
+        self.assertIsNone(company["inactive_branch_count"])
+        self.assertIsNone(company["branches_url"])
+        self.assertEqual(
+            record["names"][-2:],
+            [
+                {"name": "Old Acme", "name_type": "PRIOR_OTHER_TRADE"},
+                {"name": "Acme Former Corp.", "name_type": "PRIOR_LEGAL"},
+            ],
+        )
+        self.assertFalse(any("branch" in w.lower() for w in record["warnings"]))
+
+    def test_company_branch_summary_and_malformed_summary_warnings(self):
+        html = f"""
+        <html><body>
+          {_company_summary_html(date_formed="bad-date", sponsored_mlos="many")}
+          <h2>Branch Locations</h2>
+          <div>
+            Active: 1,050 | Inactive: 120
+            <a href="/EntityDetails.aspx/Branches/3030">View Branches</a>
+          </div>
+        </body></html>
+        """
+        record = scraping.parse_entity_html(html, "3030")
+        self.assertEqual(record["company"]["active_branch_count"], 1050)
+        self.assertEqual(record["company"]["inactive_branch_count"], 120)
+        self.assertEqual(
+            record["company"]["branches_url"],
+            "https://www.nmlsconsumeraccess.org/EntityDetails.aspx/Branches/3030",
+        )
+        self.assertIsNone(record["company"]["date_formed"])
+        self.assertIsNone(record["company"]["sponsored_mlos"])
+        self.assertIn("Unrecognized date: bad-date", record["warnings"])
+        self.assertIn("Unrecognized integer for Sponsored MLOs: many", record["warnings"])
+
+    def test_company_active_and_inactive_licenses_with_nested_records(self):
+        html = f"""
+        <html><body>
+          {_company_summary_html()}
+          <h2>Active State Licenses/Registrations</h2>
+          <table>
+            <tr>
+              <th>Regulator</th><th>License Type</th><th>Authorized</th><th>Complaint</th>
+            </tr>
+            <tr class="viewLicense">
+              <td><a href="https://dfpi.ca.gov">California DFPI</a></td>
+              <td>Mortgage Lender License</td>
+              <td>Yes</td>
+              <td><a href="/complaints/ca">File Complaint</a></td>
+            </tr>
+            <tr id="licenseDetails_123456" class="viewLicenseDetails" style="display:none">
+              <td colspan="4">
+                <span class="label">License/Registration #:</span> ML-100<br/>
+                <span class="label">Original Issue Date:</span> 03/01/2015<br/>
+                <span class="label">Status:</span> Approved<br/>
+                <span class="label">Status Date:</span> 01/15/2024<br/>
+                <span class="label">Renewed Through:</span> 2026<br/>
+                <span class="label">Other Trade Names:</span> Acme Home Loans, Acme, LLC, Acme Home Loans<br/>
+                <div class="registredAgent">
+                  <span class="label">Registred Agent:</span><br/>
+                  <span class="label">Company:</span> Registered Agent Inc.<br/>
+                  <span class="label">Name:</span> John Agent<br/>
+                  <span class="label">Title:</span> Vice President<br/>
+                  <span class="label">Address:</span> 200 Capitol Ave, Sacramento, CA 95814<br/>
+                  <span class="label">Phone:</span> (916) 555-0100<br/>
+                  <span class="label">Fax:</span> Not Provided<br/>
+                </div>
+                <div class="licenseStatusHst">
+                  <table class="data">
+                    <tr><td>03/01/2015</td><td>Present</td><td>Yes</td></tr>
+                  </table>
+                </div>
+              </td>
+            </tr>
+          </table>
+          <h2>Inactive State Licenses/Registrations</h2>
+          <table>
+            <tr>
+              <th>Regulator</th><th>License Type</th><th>Authorized</th><th>Complaint</th>
+            </tr>
+            <tr class="viewLicense">
+              <td>Alaska DCCED</td>
+              <td>Broker License</td>
+              <td>No</td>
+              <td></td>
+            </tr>
+            <tr id="licenseDetails_654321" class="viewLicenseDetails" style="display:none">
+              <td colspan="4">
+                <span class="label">License/Registration #:</span> AK-3030<br/>
+                <span class="label">Original Issue Date:</span> 01/10/2012<br/>
+                <span class="label">Status:</span> Surrendered<br/>
+                <span class="label">Status Date:</span> 06/30/2020<br/>
+                <span class="label">Renewed Through:</span> 2020<br/>
+                <div class="licenseStatusHst">
+                  <table class="data">
+                    <tr><td>01/10/2012</td><td>06/30/2020</td><td>Yes</td></tr>
+                    <tr><td>07/01/2020</td><td>Not Currently Authorized</td><td>No</td></tr>
+                  </table>
+                </div>
+              </td>
+            </tr>
+          </table>
+        </body></html>
+        """
+        record = scraping.parse_entity_html(html, "3030")
+        self.assertEqual(record["warnings"], [])
+        self.assertEqual(len(record["licenses"]), 2)
+
+        active_lic = record["licenses"][0]
+        self.assertEqual(active_lic["nmls_license_record_id"], 123456)
+        self.assertTrue(active_lic["is_active"])
+        self.assertTrue(active_lic["authorized_to_conduct_business"])
+        self.assertEqual(active_lic["license_name"], "Mortgage Lender License")
+        self.assertEqual(active_lic["license_number"], "ML-100")
+        self.assertEqual(active_lic["original_issue_date"], "2015-03-01")
+        self.assertEqual(active_lic["license_status"], "Approved")
+        self.assertEqual(active_lic["status_date"], "2024-01-15")
+        self.assertEqual(active_lic["renewed_through"], 2026)
+        self.assertEqual(
+            active_lic["regulator"],
+            {
+                "name": "California DFPI",
+                "home_url": "https://dfpi.ca.gov",
+                "complaint_url": "https://www.nmlsconsumeraccess.org/complaints/ca",
+            },
+        )
+        self.assertEqual(
+            active_lic["resident_agent"],
+            {
+                "company_name": "Registered Agent Inc.",
+                "agent_name": "John Agent",
+                "title": "Vice President",
+                "address": "200 Capitol Ave, Sacramento, CA 95814",
+                "phone": "(916) 555-0100",
+                "fax": None,
+            },
+        )
+        self.assertEqual(active_lic["trade_names"], ["Acme Home Loans", "Acme, LLC"])
+        self.assertEqual(
+            active_lic["status_history"],
+            [
+                {
+                    "start_date": "2015-03-01",
+                    "end_date": None,
+                    "end_status_label": "Present",
+                    "authorized_to_conduct_business": True,
+                }
+            ],
+        )
+
+        inactive_lic = record["licenses"][1]
+        self.assertEqual(inactive_lic["nmls_license_record_id"], 654321)
+        self.assertFalse(inactive_lic["is_active"])
+        self.assertFalse(inactive_lic["authorized_to_conduct_business"])
+        self.assertIsNone(inactive_lic["resident_agent"])
+        self.assertEqual(inactive_lic["trade_names"], [])
+        self.assertEqual(
+            inactive_lic["status_history"],
+            [
+                {
+                    "start_date": "2012-01-10",
+                    "end_date": "2020-06-30",
+                    "end_status_label": None,
+                    "authorized_to_conduct_business": True,
+                },
+                {
+                    "start_date": "2020-07-01",
+                    "end_date": None,
+                    "end_status_label": "Not Currently Authorized",
+                    "authorized_to_conduct_business": False,
+                },
+            ],
+        )
+
+    def test_company_license_missing_sections_details_and_record_id_warnings(self):
+        missing = scraping.parse_entity_html(_company_summary_html(), "3030")
+        self.assertEqual(missing["licenses"], [])
+        self.assertIn("State license section not found", missing["warnings"])
+
+        html_incomplete = f"""
+        <html><body>
+          {_company_summary_html()}
+          <table>
+            <tr>
+              <th>Regulator</th><th>License Type</th><th>Authorized</th><th>Complaint</th>
+            </tr>
+            <tr class="viewLicense">
+              <td>Texas SML</td><td>Lender</td><td>Yes</td><td></td>
+            </tr>
+          </table>
+          <table>
+            <tr>
+              <th>Regulator</th><th>License Type</th><th>Authorized</th><th>Complaint</th>
+            </tr>
+            <tr class="viewLicense">
+              <td>Nevada MLD</td><td>Broker</td><td>No</td><td></td>
+            </tr>
+            <tr class="viewLicenseDetails">
+              <td colspan="4">
+                <span class="label">Renewed Through:</span> next-year<br/>
+              </td>
+            </tr>
+          </table>
+        </body></html>
+        """
+        incomplete = scraping.parse_entity_html(html_incomplete, "3030")
+        self.assertIsNone(incomplete["licenses"][0]["nmls_license_record_id"])
+        self.assertIn("Missing details for: Lender", incomplete["warnings"])
+        self.assertIn("Missing NMLS license record ID for: Lender", incomplete["warnings"])
+        self.assertIsNone(incomplete["licenses"][1]["renewed_through"])
+        self.assertIn("Missing NMLS license record ID for: Broker", incomplete["warnings"])
+        self.assertIn("Unrecognized integer for Renewed Through: next-year", incomplete["warnings"])
+
+    def test_company_regulatory_actions_all_three_branches(self):
+        html_with_actions = f"""
+        <html><body>
+          {_company_summary_html(regulatory_actions="Yes")}
+          <h2>Regulatory Actions</h2>
+          <table>
+            <tr>
+              <th>Regulator</th><th>Action Type</th><th>Date</th><th>Multi-State Action ID</th><th>Docket Number</th><th>Document</th>
+            </tr>
+            <tr>
+              <td><a href="/regulators/tx">Texas SML</a></td>
+              <td>Consent Order</td>
+              <td>08/15/2022</td>
+              <td>MS-2022-01</td>
+              <td>DKT-99</td>
+              <td><a href="/orders/99.pdf">Final Order</a></td>
+            </tr>
+          </table>
+        </body></html>
+        """
+        extracted = scraping.parse_entity_html(html_with_actions, "3030")
+        self.assertTrue(extracted["company"]["has_regulatory_actions"])
+        self.assertEqual(
+            extracted["regulatory_actions"],
+            [
+                {
+                    "regulator_name": "Texas SML",
+                    "regulator_url": "https://www.nmlsconsumeraccess.org/regulators/tx",
+                    "action_type": "Consent Order",
+                    "action_date": "2022-08-15",
+                    "multi_state_action_id": "MS-2022-01",
+                    "docket_number": "DKT-99",
+                    "document_title": "Final Order",
+                    "document_url": "https://www.nmlsconsumeraccess.org/orders/99.pdf",
+                }
+            ],
+        )
+        self.assertNotIn("Regulatory action details are not extracted", extracted["warnings"])
+
+        unextractable = scraping.parse_entity_html(
+            _company_summary_html(regulatory_actions="2 Actions"), "3030"
+        )
+        self.assertTrue(unextractable["company"]["has_regulatory_actions"])
+        self.assertEqual(unextractable["regulatory_actions"], [])
+        self.assertIn("Regulatory action details are not extracted", unextractable["warnings"])
+
+        none_actions = scraping.parse_entity_html(
+            _company_summary_html(regulatory_actions="None"), "3030"
+        )
+        self.assertFalse(none_actions["company"]["has_regulatory_actions"])
+        self.assertEqual(none_actions["regulatory_actions"], [])
+        self.assertNotIn("Regulatory action details are not extracted", none_actions["warnings"])
+
+
+class PersistenceWiringTests(unittest.TestCase):
+    def _mock_playwright(self):
+        browser = MagicMock()
+        browser.new_page.return_value = MagicMock()
+        playwright = MagicMock()
+        playwright.chromium.launch.return_value = browser
+        cm = MagicMock()
+        cm.__enter__.return_value = playwright
+        cm.__exit__.return_value = False
+        return cm
+
+    def test_main_prints_save_summary_on_success(self):
+        import io
+        from contextlib import redirect_stdout
+
+        record = {"entity_type": "COMPANY", "nmls_id": "3030", "warnings": []}
+        summary = {
+            "entity_type": "COMPANY",
+            "nmls_id": "3030",
+            "status": "saved",
+            "inserted": {"companies": 1},
+            "updated": {},
+            "unchanged": {},
+            "skipped": {},
+            "warnings": ["Skipped 1 incomplete row"],
+        }
+        buf = io.StringIO()
+        with (
+            patch.object(scraping, "TARGET_IDS", ["3030"]),
+            patch.object(scraping, "get_captcha_recognizer"),
+            patch.object(scraping, "sync_playwright", return_value=self._mock_playwright()),
+            patch.object(scraping, "process_entity", return_value=record),
+            patch.object(scraping, "persist_entity", return_value=summary) as persist_mock,
+            redirect_stdout(buf),
+        ):
+            scraping.main()
+
+        persist_mock.assert_called_once_with(record)
+        output = buf.getvalue()
+        self.assertIn("Persistence saved for COMPANY 3030", output)
+        self.assertIn("companies=1", output)
+        self.assertIn("Skipped 1 incomplete row", output)
+
+    def test_main_reports_redacted_error_without_claiming_saved_on_failure(self):
+        import io
+        from contextlib import redirect_stdout
+
+        record = {"entity_type": "INDIVIDUAL", "nmls_id": "102286", "warnings": []}
+        buf = io.StringIO()
+        with (
+            patch.object(scraping, "TARGET_IDS", ["102286"]),
+            patch.object(scraping, "get_captcha_recognizer"),
+            patch.object(scraping, "sync_playwright", return_value=self._mock_playwright()),
+            patch.object(scraping, "process_entity", return_value=record),
+            patch.object(
+                scraping,
+                "persist_entity",
+                side_effect=RuntimeError("failed postgresql://user:secretpw@db/nmls"),
+            ),
+            redirect_stdout(buf),
+        ):
+            scraping.main()
+
+        output = buf.getvalue()
+        self.assertIn("FAILED to persist INDIVIDUAL 102286", output)
+        self.assertNotIn("secretpw", output)
+        self.assertNotIn("Persistence saved", output)
 
 
 if __name__ == "__main__":

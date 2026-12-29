@@ -106,6 +106,20 @@ export function IndividualProfilePage() {
           {isAdmin && (
             <LicenseSection licenses={related.licenses ?? []} />
           )}
+          {isAdmin && (
+            <RecordsSection
+              defaultVisible={3}
+              records={related.office_locations ?? []}
+              title="Office Locations"
+            />
+          )}
+          {isAdmin && (
+            <RecordsSection
+              defaultVisible={3}
+              records={related.license_status_history ?? []}
+              title="License Status History"
+            />
+          )}
           <RecordsSection
             id="RegulatoryActions"
             records={actions}

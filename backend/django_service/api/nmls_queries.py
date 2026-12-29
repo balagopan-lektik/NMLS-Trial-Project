@@ -11,7 +11,9 @@ from api.models import (
     EmploymentRelationship,
     Individual,
     IndividualLicense,
+    IndividualLicenseStatusHistory,
     IndividualName,
+    IndividualOfficeLocation,
     IndividualRegulatoryAction,
 )
 
@@ -152,8 +154,56 @@ def get_individual_profile(entity_id, is_admin):
                     "license_type",
                     "license_status",
                     "license_number",
+                    "issue_date",
                     "original_issue_date",
                     "expiration_date",
+                    "authorized_to_conduct_business",
+                    "status_date",
+                    "renewed_through",
+                    "regulator_url",
+                    "complaint_url",
+                    "created_at",
+                )
+            ),
+            "license_status_history": list(
+                IndividualLicenseStatusHistory.objects.filter(
+                    individual_license__individual_id=entity_id
+                )
+                .annotate(
+                    regulator_name=F("individual_license__regulator_name"),
+                    license_type=F("individual_license__license_type"),
+                    license_number=F("individual_license__license_number"),
+                )
+                .order_by(
+                    "individual_license_id",
+                    F("start_date").asc(nulls_last=True),
+                    "id",
+                )
+                .values(
+                    "id",
+                    "individual_license_id",
+                    "agency",
+                    "start_date",
+                    "end_date",
+                    "end_status_label",
+                    "authorized_to_conduct_business",
+                    "temporary_authority_begin_date",
+                    "regulator_name",
+                    "license_type",
+                    "license_number",
+                )
+            ),
+            "office_locations": list(
+                IndividualOfficeLocation.objects.filter(individual_id=entity_id)
+                .order_by("company_name", "id")
+                .values(
+                    "id",
+                    "individual_id",
+                    "company_name",
+                    "company_nmls_id",
+                    "street_address",
+                    "city_state_zip",
+                    "phone",
                     "created_at",
                 )
             ),
