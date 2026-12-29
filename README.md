@@ -17,9 +17,19 @@ In `scraping.py`, set the `OCR_ENGINE` variable to `ddddocr` (the default) or
 EasyOCR may download model weights on its first run. A failed recognition or a
 visible challenge after submission stops processing that entity. A challenge
 disappearing alone does not guarantee that the intended entity page loaded.
+Set `ENTITY_TYPE` to `INDIVIDUAL` (the default) or `COMPANY` for the IDs in
+`TARGET_IDS`.
 When the CAPTCHA page displays its terms agreement checkbox, the scraper checks
 it automatically before submission. Review and agree to the site's terms
 before running the scraper.
+
+For `INDIVIDUAL` pages, `parse_entity_html()` reads the loaded HTML directly
+(including collapsed details without clicking dropdown triggers) and returns an
+in-memory dictionary aligned with the Django/PostgreSQL NMLS models without
+writing to any database. Top-level keys are `entity_type`, `nmls_id`,
+`individual`, `names`, `federal_registrations`, `state_licenses`,
+`employment_relationships`, `office_locations`, `regulatory_actions`, and
+`warnings`.
 
 ## Requirements
 
